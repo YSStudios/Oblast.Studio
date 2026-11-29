@@ -38,8 +38,8 @@
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  // Zoom through the OB letterform window.
-  transform-origin: 42% 48%;
+  // Zoom through the filled bridge between O and B (not a counter).
+  transform-origin: 54% 50%;
   will-change: transform, opacity;
 }
 
