@@ -1,5 +1,6 @@
 import { TransitionLink as Link } from "@/components/transitions/TransitionLink";
 import { Hero } from "@/components/hero/Hero";
+import { IntroExperience } from "@/components/intro/IntroExperience";
 import { ProjectGrid } from "@/components/projects/ProjectGrid";
 import { getFeaturedProjects, getProjectNumber } from "@/lib/projects";
 import styles from "./home.module.scss";
@@ -9,6 +10,7 @@ export default function Home() {
 
   return (
     <>
+      <IntroExperience />
       <Hero projectCount={projects.length} />
       <ProjectGrid
         id="selected-work"

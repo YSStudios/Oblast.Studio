@@ -1,0 +1,160 @@
+@use "../../styles/tokens" as *;
+
+.pin {
+  position: relative;
+  height: 420vh;
+  margin-inline: calc(-1 * var(--edge));
+  margin-top: calc(-1 * (var(--header-height) + env(safe-area-inset-top)));
+  width: calc(100% + 2 * var(--edge));
+}
+
+.stage {
+  position: sticky;
+  top: 0;
+  left: 0;
+  height: 100svh;
+  width: 100%;
+  overflow: hidden;
+  background: #fff;
+  z-index: calc(var(--z-header) + 5);
+}
+
+.canvas {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 42%, #d7e4f0 0%, #9eb6c9 55%, #6f879a 100%);
+}
+
+.veilWrap {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  // Zoom through the OB letterform window.
+  transform-origin: 42% 48%;
+  will-change: transform, opacity;
+}
+
+.veilSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.cover {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: clamp(1rem, 2.4vw, 1.75rem) clamp(1rem, 2.5vw, 2rem)
+    clamp(1.25rem, 3vw, 2rem);
+  pointer-events: none;
+  color: #090909;
+}
+
+.coverTop,
+.coverBottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1.5rem;
+}
+
+.coverBottom {
+  align-items: flex-end;
+}
+
+.brandLink {
+  pointer-events: auto;
+  display: block;
+  width: min(28vw, 168px);
+  line-height: 0;
+}
+
+.brandLogo {
+  width: 100%;
+  height: auto;
+}
+
+.nav {
+  pointer-events: auto;
+  display: flex;
+  gap: clamp(1rem, 3vw, 2rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: clamp(0.7rem, 0.65rem + 0.25vw, 0.8125rem);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.nav a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+
+  &:hover {
+    opacity: 0.55;
+  }
+}
+
+.tagline {
+  max-width: 18ch;
+  font-size: clamp(0.8rem, 0.72rem + 0.35vw, 1rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.scrollCue {
+  pointer-events: auto;
+  font-size: clamp(0.65rem, 0.6rem + 0.2vw, 0.75rem);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 500;
+  opacity: 0.55;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.skip {
+  pointer-events: auto;
+  position: absolute;
+  right: clamp(1rem, 2.5vw, 2rem);
+  bottom: clamp(4rem, 10vh, 6rem);
+  z-index: 4;
+  font-size: 0.6875rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.4;
+  min-height: 44px;
+  padding: 0 0.25rem;
+
+  &:hover {
+    opacity: 0.9;
+  }
+}
+
+@media (max-width: $bp-mobile) {
+  .brandLink {
+    width: min(42vw, 140px);
+  }
+
+  .tagline {
+    max-width: 14ch;
+  }
+}

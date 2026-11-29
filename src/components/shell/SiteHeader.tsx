@@ -28,7 +28,7 @@ function ClockIcon() {
 // set of semantic links.
 export function SiteHeader() {
   return (
-    <header className={styles.header} data-cursor-invert>
+    <header className={`site-header ${styles.header}`} data-cursor-invert>
       <nav className={`${styles.bar} ui`} aria-label="Primary">
         <Link href="/" className={`${styles.segment} ${styles.brand}`}>
           {site.name}

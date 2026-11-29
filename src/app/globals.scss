@@ -98,6 +98,13 @@ html.has-custom-cursor :is(input, textarea, select, [contenteditable="true"]) {
   color: var(--color-canvas);
 }
 
+// Homepage intro covers the shell header until the pin finishes.
+html[data-intro="cover"] .site-header,
+html[data-intro="scene"] .site-header {
+  opacity: 0;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

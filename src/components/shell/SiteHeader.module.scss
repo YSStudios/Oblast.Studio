@@ -71,12 +71,13 @@
   align-items: center;
   width: 100%;
   padding: 0 10px;
-  color: var(--color-ink);
+  // Lime accent is light — keep type dark; dim idle links instead of bleaching current.
+  color: rgb(9 9 9 / 0.42);
   transition: color var(--duration-fast) var(--ease-out);
 
   &:hover,
   &[aria-current="page"] {
-    color: var(--color-canvas);
+    color: var(--color-ink);
   }
 }
 
