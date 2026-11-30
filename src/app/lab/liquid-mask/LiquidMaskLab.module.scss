@@ -1,0 +1,38 @@
+.lab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 2rem;
+  padding: 2rem var(--page-pad);
+  align-items: start;
+}
+.header {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: .5rem;
+  h1 { font-size: clamp(2rem, 4vw, 4rem); line-height: 1.05; }
+  a { text-decoration: underline; width: fit-content; padding-block: .5rem; }
+}
+.preview {
+  position: sticky;
+  top: calc(var(--header-height) + 1rem);
+  height: min(70vh, 700px);
+  overflow: hidden;
+  background: url("/media/intro/sky.jpg") center / cover;
+}
+.controls {
+  display: grid;
+  gap: 1rem;
+  label { display: grid; grid-template-columns: 1fr auto; gap: .4rem; font-size: .8rem; }
+  input, select { grid-column: 1 / -1; width: 100%; accent-color: #090909; }
+  input[type="color"] { height: 44px; }
+  select { min-height: 44px; padding: .5rem; border: 1px solid currentColor; border-radius: 0; background: transparent; }
+  p { font-size: .75rem; line-height: 1.5; opacity: .7; }
+  .checkbox { display: flex; align-items: center; min-height: 44px; input { width: auto; } }
+}
+.buttons { display: flex; gap: .4rem; flex-wrap: wrap; button { border: 1px solid currentColor; padding: .5rem .65rem; min-height: 44px; } }
+.splitLine { position: absolute; inset: 0 0 0 50%; border-left: 1px solid #ff4d00; pointer-events: none; padding: .5rem; font-size: .7rem; color: #090909; }
+.failure { padding: 2rem; background: white; }
+@media (max-width: 800px) {
+  .lab { grid-template-columns: 1fr; padding: 1rem; gap: 1rem; }
+  .preview { position: relative; top: auto; height: 50svh; }
+}

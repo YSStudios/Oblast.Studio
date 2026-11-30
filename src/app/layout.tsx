@@ -4,6 +4,7 @@ import { SiteFooter } from "@/components/shell/SiteFooter";
 import { SiteHeader } from "@/components/shell/SiteHeader";
 import { ProjectCursor } from "@/components/projects/ProjectCursor";
 import { SmoothScroll } from "@/components/shell/SmoothScroll";
+import { PageGrain } from "@/components/shell/PageGrain";
 import { site } from "@/lib/site";
 import { TransitionProvider } from "@/components/transitions/TransitionProvider";
 import { RouteReady } from "@/components/transitions/RouteReady";
@@ -57,6 +58,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ProjectCursor />
         <SmoothScroll />
         </TransitionProvider>
+        {/* Outside the transition wrapper so no ancestor can contain/clip it. */}
+        <PageGrain />
       </body>
     </html>
   );

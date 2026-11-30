@@ -24,13 +24,13 @@
   inset: 0;
   width: 100% !important;
   height: 100% !important;
+  background: url("/media/intro/sky.jpg") center / cover;
 }
 
 .fallback {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse 70% 55% at 50% 42%, #d7e4f0 0%, #9eb6c9 55%, #6f879a 100%);
+  background: url("/media/intro/sky.jpg") center / cover;
 }
 
 .veilWrap {
@@ -63,16 +63,11 @@
   color: #090909;
 }
 
-.coverTop,
-.coverBottom {
+.coverTop {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 1.5rem;
-}
-
-.coverBottom {
-  align-items: flex-end;
 }
 
 .brandLink {
@@ -87,51 +82,9 @@
   height: auto;
 }
 
-.nav {
-  pointer-events: auto;
-  display: flex;
-  gap: clamp(1rem, 3vw, 2rem);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-size: clamp(0.7rem, 0.65rem + 0.25vw, 0.8125rem);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  font-weight: 600;
-}
-
-.nav a {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-
-  &:hover {
-    opacity: 0.55;
-  }
-}
-
-.tagline {
-  max-width: 18ch;
-  font-size: clamp(0.8rem, 0.72rem + 0.35vw, 1rem);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1.25;
-  text-transform: uppercase;
-}
-
-.scrollCue {
-  pointer-events: auto;
-  font-size: clamp(0.65rem, 0.6rem + 0.2vw, 0.75rem);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  font-weight: 500;
-  opacity: 0.55;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-}
-
 .skip {
+  // Text-free intro: Skip stays the first stop for keyboard and screen-reader
+  // users but is only drawn while it has keyboard focus.
   pointer-events: auto;
   position: absolute;
   right: clamp(1rem, 2.5vw, 2rem);
@@ -140,12 +93,12 @@
   font-size: 0.6875rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  opacity: 0.4;
   min-height: 44px;
   padding: 0 0.25rem;
+  clip-path: inset(50%);
 
-  &:hover {
-    opacity: 0.9;
+  &:focus-visible {
+    clip-path: none;
   }
 }
 
@@ -154,7 +107,4 @@
     width: min(42vw, 140px);
   }
 
-  .tagline {
-    max-width: 14ch;
-  }
 }

@@ -1,0 +1,59 @@
+// One fixed grain layer over the whole page: above content, the nav and the
+// intro, below the custom cursor. Twice the viewport so the stepped offsets
+// below never expose an edge. Opacity matches the old in-scene grain's
+// presence: a light ±3–4% lift, visible over light and dark areas alike.
+.grain {
+  position: fixed;
+  inset: -50%;
+  z-index: var(--z-grain);
+  pointer-events: none;
+  background-image: var(--grain-image);
+  background-size: 220px 220px;
+  opacity: 0.085;
+  will-change: transform;
+  // 8 jumps per 0.66s ≈ 12 Hz, like film grain; steps() means no tweening.
+  animation: grain 0.66s steps(1, end) infinite;
+}
+
+@keyframes grain {
+  0% {
+    transform: translate(0, 0);
+  }
+  12.5% {
+    transform: translate(-5%, -10%);
+  }
+  25% {
+    transform: translate(-15%, 5%);
+  }
+  37.5% {
+    transform: translate(7%, -25%);
+  }
+  50% {
+    transform: translate(-5%, 25%);
+  }
+  62.5% {
+    transform: translate(-15%, 10%);
+  }
+  75% {
+    transform: translate(15%, 0);
+  }
+  87.5% {
+    transform: translate(0, 15%);
+  }
+  100% {
+    transform: translate(-10%, 10%);
+  }
+}
+
+// Reduced motion: keep the texture, stop it moving.
+@media (prefers-reduced-motion: reduce) {
+  .grain {
+    animation: none;
+  }
+}
+
+@media print {
+  .grain {
+    display: none;
+  }
+}

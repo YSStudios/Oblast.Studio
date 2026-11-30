@@ -1,9 +1,14 @@
 "use client";
 
+/* eslint-disable react-hooks/immutability -- Three scene, renderer and texture properties are imperative R3F resources. */
+
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
-import { Suspense, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
+import { LiquidMask, type LiquidMaskProps } from "./LiquidMask";
+import { MaskTestPattern } from "./MaskTestPattern";
+import { FluidLogoMask } from "./FluidLogoMask";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 
 // Matches the Blender HeroCamera framing after glTF Y-up conversion.
@@ -43,7 +48,7 @@ function Sky() {
     gl.setClearColor(0x6ea4d6, 1);
 
     let cancelled = false;
-    let envTex: THREE.Texture | null = null;
+    let envTarget: THREE.WebGLRenderTarget | null = null;
     const loader = new HDRLoader();
     loader.load("/media/intro/sky.hdr", (hdr) => {
       if (cancelled) {
@@ -52,27 +57,24 @@ function Sky() {
       }
       hdr.mapping = THREE.EquirectangularReflectionMapping;
       const pmrem = new THREE.PMREMGenerator(gl);
-      envTex = pmrem.fromEquirectangular(hdr).texture;
-      scene.environment = envTex;
+      envTarget = pmrem.fromEquirectangular(hdr);
+      scene.environment = envTarget.texture;
       scene.environmentIntensity = 1.9;
       hdr.dispose();
       pmrem.dispose();
-    });
+      gl.domElement.dispatchEvent(new Event("intro:invalidate"));
+    }, undefined, () => { /* The JPG environment remains the fallback. */ });
 
     return () => {
       cancelled = true;
       if (scene.background === jpg) scene.background = null;
-      if (envTex && scene.environment === envTex) {
-        envTex.dispose();
+      if (envTarget && scene.environment === envTarget.texture) {
         scene.environment = null;
       }
+      envTarget?.dispose();
       domeMap.dispose();
     };
   }, [domeMap, gl, jpg, scene]);
-
-  useFrame(() => {
-    if (scene.background !== jpg) scene.background = jpg;
-  });
 
   return (
     <mesh
@@ -134,7 +136,8 @@ function SceneModel() {
         continue;
       }
 
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mat) => mat.clone());
+      mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
       for (const mat of mats) {
         if (mat && "metalness" in mat) {
           const std = mat as THREE.MeshStandardMaterial;
@@ -152,6 +155,17 @@ function SceneModel() {
     for (const obj of keep) group.add(obj);
     return group;
   }, [scene]);
+
+  useEffect(() => () => {
+    // Geometry/textures belong to useGLTF's cache. Only these cloned materials
+    // are owned by this scene instance (including the neon replacements).
+    content.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const material of materials) material.dispose();
+      }
+    });
+  }, [content]);
 
   return (
     <group>
@@ -222,16 +236,50 @@ function Lights() {
   );
 }
 
+function SceneLifecycle({ onReady, onFailure, progressRef }: { onReady?: () => void; onFailure?: () => void; progressRef?: RefObject<number> }) {
+  const invalidate = useThree((s) => s.invalidate);
+  const gl = useThree((s) => s.gl);
+  const ready = useRef(false);
+  useEffect(() => {
+    // The scene stays mounted after the intro (so scrolling back up works),
+    // but once it is scrolled fully past the stage is invisible: don't render.
+    const wake = () => { if (!document.hidden && (progressRef?.current ?? 0) < 1) invalidate(); };
+    const lost = (event: Event) => { event.preventDefault(); onFailure?.(); };
+    window.addEventListener("scroll", wake, { passive: true });
+    document.addEventListener("visibilitychange", wake);
+    gl.domElement.addEventListener("intro:invalidate", wake);
+    gl.domElement.addEventListener("webglcontextlost", lost);
+    return () => {
+      window.removeEventListener("scroll", wake);
+      document.removeEventListener("visibilitychange", wake);
+      gl.domElement.removeEventListener("intro:invalidate", wake);
+      gl.domElement.removeEventListener("webglcontextlost", lost);
+    };
+  }, [gl, invalidate, onFailure, progressRef]);
+  useFrame(() => {
+    if (!ready.current) { ready.current = true; onReady?.(); }
+  });
+  return null;
+}
+
 type IntroSceneProps = {
   progressRef: RefObject<number>;
   className?: string;
+  liquid?: Omit<LiquidMaskProps, "progressRef">;
+  onReady?: () => void;
+  onFailure?: () => void;
+  testPattern?: boolean;
+  liquidRun?: number;
+  onFluidActive?: (active: boolean) => void;
 };
 
-export function IntroScene({ progressRef, className }: IntroSceneProps) {
+export function IntroScene({ progressRef, className, liquid, onReady, onFailure, testPattern, liquidRun = 0, onFluidActive }: IntroSceneProps) {
   return (
     <Canvas
       className={className}
-      dpr={[1, 1.6]}
+      dpr={[1, 1.5]}
+      frameloop="demand"
+      fallback={<div>Scene unavailable</div>}
       gl={{
         antialias: true,
         alpha: false,
@@ -249,6 +297,10 @@ export function IntroScene({ progressRef, className }: IntroSceneProps) {
         <SceneModel />
         <Lights />
         <CameraRig progressRef={progressRef} />
+        <SceneLifecycle onReady={onReady} onFailure={onFailure} progressRef={progressRef} />
+        {testPattern ? <MaskTestPattern /> : null}
+        {liquid ? <LiquidMask key={liquidRun} {...liquid} progressRef={progressRef} /> : null}
+        {onFluidActive ? <FluidLogoMask progressRef={progressRef} onActive={onFluidActive} /> : null}
       </Suspense>
     </Canvas>
   );

@@ -57,6 +57,7 @@
 
   // Layers
   --z-header: 100;
+  --z-grain: 150; // page grain: above content, nav and intro; below the cursor
   --z-cursor: 200;
   --z-transition: 90; // overlay sits above page, below navigation
 }
