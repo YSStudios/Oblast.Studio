@@ -9,7 +9,7 @@
   pointer-events: none;
   background-image: var(--grain-image);
   background-size: 220px 220px;
-  opacity: 0.085;
+  opacity: var(--grain-opacity, 0.14);
   will-change: transform;
   // 8 jumps per 0.66s ≈ 12 Hz, like film grain; steps() means no tweening.
   animation: grain 0.66s steps(1, end) infinite;

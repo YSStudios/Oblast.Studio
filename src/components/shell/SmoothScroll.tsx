@@ -24,6 +24,8 @@ export function SmoothScroll() {
       anchors: true,
       // A new page shouldn't inherit the previous page's inertia.
       stopInertiaOnNavigate: true,
+      // Let wheel events inside the ?debug tuning panel scroll the panel.
+      prevent: (node) => !!node.closest?.("#leva__root, [data-lenis-prevent]"),
     });
     lenisRef.current = lenis;
     const onTransitionScroll = (event: Event) => lenis.scrollTo((event as CustomEvent<number>).detail, { immediate: true, force: true });

@@ -71,6 +71,7 @@ test("intro animates grain with idle fluid, skips, and stays skipped on return",
 });
 
 test("fluid warps the SVG opening, reveals more background, and carries a heat rim", async ({ page }) => {
+  test.setTimeout(75000); // two full settle cycles (6.5s each) plus scrolling
   const errors: string[] = [];
   page.on("console", (msg) => { if (msg.type() === "error" || msg.text().includes("Fluid hover unavailable")) errors.push(msg.text()); });
   await page.goto("/");
@@ -117,14 +118,16 @@ test("fluid warps the SVG opening, reveals more background, and carries a heat r
   }
   expect(changedPixels, "the actual cutout must visibly morph").toBeGreaterThan(2500);
   expect(revealedPixels, "the SVG must open to expose real background, not only add a colored outline").toBeGreaterThan(2000);
-  expect(movedCorePixels, "the original cutout core must move too; a permanent hard inner edge is forbidden").toBeGreaterThan(100);
+  // The hover is a subtle water ripple now (the silhouette barely drifts), so
+  // only a modest number of core pixels change — but some must, still.
+  expect(movedCorePixels, "the original cutout core must move too; a permanent hard inner edge is forbidden").toBeGreaterThan(30);
   expect(heatedPixels, "the contour must show a visible red/orange heat rim").toBeGreaterThan(400);
   const distant = { left: 20, top: 170, width: 100, height: 150 };
   const whiteBefore = await sharp(before).extract(distant).raw().toBuffer();
   const whiteDuring = await sharp(during).extract(distant).raw().toBuffer();
   // Page grain animates everywhere, so compare within a small grain tolerance.
   let distantChanged = 0;
-  for (let i = 0; i < whiteBefore.length; i++) if (Math.abs(whiteBefore[i] - whiteDuring[i]) > 24) distantChanged++;
+  for (let i = 0; i < whiteBefore.length; i++) if (Math.abs(whiteBefore[i] - whiteDuring[i]) > 40) distantChanged++;
   expect(distantChanged, "distant white space must not become a separate reveal").toBe(0);
   await page.waitForTimeout(200);
   const flowing = await page.screenshot({ path: "test-results/liquid-contour-wake.png" });
@@ -132,7 +135,7 @@ test("fluid warps the SVG opening, reveals more background, and carries a heat r
   await page.mouse.move(791, 340);
   await page.waitForTimeout(1000);
   await expect(svg, "the slower wake should remain alive after one second").toHaveAttribute("data-hover-state", "active");
-  await expect(svg).toHaveAttribute("data-hover-state", "idle", { timeout: 6000 });
+  await expect(svg).toHaveAttribute("data-hover-state", "idle", { timeout: 10000 });
   expect(await contour.locator("path").getAttribute("d")).toBe(originalPath);
   await expect(svg).toBeVisible();
   // The clean SVG returns with its counters; while active they are allowed
@@ -153,7 +156,8 @@ test("fluid warps the SVG opening, reveals more background, and carries a heat r
   await expect(svg, "scroll must continue the existing warp").toHaveAttribute("data-hover-state", "active");
   await page.waitForTimeout(150);
   await expect(svg).toHaveAttribute("data-hover-state", "active");
-  await expect(svg).toHaveAttribute("data-hover-state", "idle", { timeout: 6000 });
+  // Settle is 6.5s after the last input (longer trails) plus scroll momentum.
+  await expect(svg).toHaveAttribute("data-hover-state", "idle", { timeout: 10000 });
   expect(errors).toEqual([]);
 });
 
@@ -208,14 +212,16 @@ test("the scene behind the aperture stays undistorted in the centre (blur only a
     if (interior[i] < 250) continue;
     checked++;
     const p = i * 3;
-    // The page grain (a DOM layer, absent from the framebuffer probe) shifts
-    // pixels by at most ~22 levels; real lens distortion moves them far more.
-    if (Math.max(Math.abs(actual[p] - original[p]), Math.abs(actual[p + 1] - original[p + 1]), Math.abs(actual[p + 2] - original[p + 2])) <= 24) unchanged++;
+    // The page grain (a DOM layer, absent from the framebuffer probe, opacity
+    // .14) shifts pixels by up to ~36 levels; real lens distortion moves them far more.
+    if (Math.max(Math.abs(actual[p] - original[p]), Math.abs(actual[p + 1] - original[p + 1]), Math.abs(actual[p + 2] - original[p + 2])) <= 40) unchanged++;
   }
   expect(checked, "must compare actual visible scene interior").toBeGreaterThan(1000);
-  // No barrel distortion: the central interior matches the raw scene framebuffer
-  // (within grain tolerance); only the top/bottom lens blur alters pixels.
-  expect(unchanged / checked, "the scene inside the cutout must not be barrel-distorted").toBeGreaterThan(.9);
+  // No whole-scene barrel distortion: most of the interior still matches the
+  // raw framebuffer. The rest blur and the hover lens near the cursor are
+  // deliberate and local — as is the directional hover smear around the
+  // cursor, which sits inside this region — so allow ~30% of pixels to differ.
+  expect(unchanged / checked, "the scene inside the cutout must not be barrel-distorted").toBeGreaterThan(.7);
 });
 
 test("scroll alone wakes the fluid and it reforms after the trailing wake", async ({ page }) => {
@@ -235,7 +241,7 @@ test("scroll alone wakes the fluid and it reforms after the trailing wake", asyn
   await scrollTo(page, 180);
   await page.waitForTimeout(120);
   await expect(svg).toHaveAttribute("data-hover-state", "active");
-  await expect(svg).toHaveAttribute("data-hover-state", "idle", { timeout: 6000 });
+  await expect(svg).toHaveAttribute("data-hover-state", "idle", { timeout: 10000 });
   await expect(svg).toBeVisible();
 });
 
@@ -324,12 +330,14 @@ test("scrolling back up through the finished intro restores the scene and cutout
   await expect.poll(() => intro.locator("canvas").evaluate((c) =>
     getComputedStyle(c.closest('[class*="stage"]') as Element).opacity)).toBe("1");
   const svg = page.getByTestId("intro-logo-mask");
-  await expect(svg).toBeVisible();
+  // Scrolling back wakes the fluid; the SVG returns once it settles (6.5s).
+  await expect(svg).toBeVisible({ timeout: 10000 });
   // The cutout is still alive: idle drift keeps moving and hover still wakes the fluid.
   const contour = page.getByTestId("intro-logo-contour");
   const t1 = await contour.getAttribute("transform");
-  await page.waitForTimeout(400);
-  expect(await contour.getAttribute("transform")).not.toBe(t1);
+  // Software WebGL can starve rAF while the returning scene re-renders, so
+  // poll for movement instead of sampling one fixed window.
+  await expect.poll(() => contour.getAttribute("transform"), { timeout: 4000 }).not.toBe(t1);
   await page.mouse.move(260, 180);
   await page.mouse.move(420, 365, { steps: 6 });
   await expect(svg).toHaveAttribute("data-hover-state", "active", { timeout: 5000 });

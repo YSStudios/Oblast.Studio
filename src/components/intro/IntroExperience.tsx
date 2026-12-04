@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TransitionLink as Link } from "@/components/transitions/TransitionLink";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { IntroBoundary } from "./IntroBoundary";
@@ -12,6 +12,11 @@ const IntroScene = dynamic(
   () => import("./IntroScene").then((m) => m.IntroScene),
   { ssr: false },
 );
+
+// Leva tuning panel, only with `?debug` in the URL (kept out of the main bundle).
+const IntroDebugPanel = dynamic(() => import("./IntroDebugPanel"), { ssr: false });
+const noSubscribe = () => () => {};
+const debugRequested = () => new URLSearchParams(window.location.search).has("debug");
 
 function clamp01(n: number) {
   return Math.min(1, Math.max(0, n));
@@ -28,6 +33,7 @@ type RevealPhase = "idle" | "preparing" | "complete";
 type Phase = "cover" | "scene" | "done";
 
 export function IntroExperience() {
+  const debug = useSyncExternalStore(noSubscribe, debugRequested, () => false);
   const reduced = useReducedMotion();
   const [dismissed, setDismissed] = useState(false);
   const [reveal, setReveal] = useState<RevealPhase>("idle");
@@ -78,7 +84,9 @@ export function IntroExperience() {
     let seen = false;
     try { seen = sessionStorage.getItem(SESSION_KEY) === "1"; } catch { /* Storage may be unavailable. */ }
     // `?intro` in the URL always replays the intro (handy for review/QA).
-    if (new URLSearchParams(window.location.search).has("intro")) seen = false;
+    // `?debug` (the tuning panel) replays it too: there is nothing to tune otherwise.
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("intro") || params.has("debug")) seen = false;
     if (seen) setDismissed(true);
     if (reduced || dismissed || seen) {
       document.documentElement.dataset.intro = "done";
@@ -146,10 +154,12 @@ export function IntroExperience() {
     setReveal("complete");
   };
 
-  if (reduced || dismissed) return null;
+  // The tuning panel stays reachable even when the intro itself is not shown.
+  if (reduced || dismissed) return debug ? <IntroDebugPanel /> : null;
 
   return (
     <section ref={pinRef} className={styles.pin} aria-label="Intro" data-liquid-state={reveal}>
+      {debug ? <IntroDebugPanel /> : null}
       <div ref={stageRef} className={styles.stage}>
         {canvasOn ? (
           <IntroBoundary onFailure={handleFailure}>

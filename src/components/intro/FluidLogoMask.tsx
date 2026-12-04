@@ -4,15 +4,26 @@ import { createPortal, useFrame, useLoader, useThree } from "@react-three/fiber"
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { FluidField, type FluidSplat } from "./FluidField";
-import { fluidMaskFragment, fluidVertex, sceneLensFragment } from "./fluidShaders";
+import { fluidMaskFragment, fluidVertex, hoverSmearFragment, sceneLensFragment } from "./fluidShaders";
 import { createLogoDistanceSampler } from "./logoDistance";
 import { fluidTuning } from "./fluidTuning";
-import { cutoutIdle } from "./cutoutIdle";
+import { CUTOUT_SCALE, cutoutIdle } from "./cutoutIdle";
+import { hoverLook } from "./hoverLook";
 
 const SETTLE_SECONDS = fluidTuning.settleSeconds;
-// Scene lens: barrel strength and top/bottom blur radius (UV units).
+// Scene lens: barrel strength (unused) and top/bottom blur radius (UV units).
 const LENS_K = .18;
-const LENS_BLUR = .018;
+const LENS_BLUR = hoverLook.sceneLensBlur;
+/** Edge lens smear (sphere-gallery style), shared by both scene passes. */
+const setEdgeLens = (u: Record<string, THREE.IUniform>, motion: number) => {
+  u.uEdgeBlur.value = hoverLook.edgeBlur; u.uEdgeRadius.value = hoverLook.edgeRadius;
+  u.uEdgeSmooth.value = hoverLook.edgeSmooth; u.uEdgeDispersion.value = hoverLook.edgeDispersion;
+  u.uMotion.value = motion; u.uMotionBlur.value = hoverLook.motionBlur;
+};
+const edgeLensUniforms = () => ({
+  uEdgeBlur: { value: 0 }, uEdgeRadius: { value: .3 }, uEdgeSmooth: { value: .5 },
+  uEdgeDispersion: { value: 0 }, uMotion: { value: 0 }, uMotionBlur: { value: 0 },
+});
 const zoomAt = (progress: number) => 1 + THREE.MathUtils.smoothstep(progress, .05, .4) * 24;
 const materialPoint = (x: number, y: number, zoom: number) => ({ x: (x - .54) / zoom + .54, y: (y - .5) / zoom + .5 });
 
@@ -21,6 +32,9 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
   const { gl, size, invalidate } = useThree();
   const postScene = useMemo(() => new THREE.Scene(), []);
   const lensScene = useMemo(() => new THREE.Scene(), []);
+  const smearScene = useMemo(() => new THREE.Scene(), []);
+  const smearMaterial = useRef<THREE.ShaderMaterial>(null);
+  const composite = useRef<THREE.WebGLRenderTarget | null>(null);
   const lensMaterial = useRef<THREE.ShaderMaterial>(null);
   const mesh = useRef<THREE.Mesh>(null);
   const material = useRef<THREE.ShaderMaterial>(null);
@@ -32,7 +46,12 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
   const release = useRef(0); // frames left compositing after the fluid settles
   const failed = useRef(false);
   const lastInput = useRef(-Infinity);
+  const lastPointer = useRef(-Infinity); // pointer-only (the smear ignores scroll)
+  const smearLevel = useRef(0); // eased 0..1 smear envelope
+  const lastScroll = useRef(-Infinity);
   const scrollInput = useRef(0);
+  const scrollTravel = useRef(0); // px scrolled since the last frame (for grain)
+  const scrollSpeed = useRef(0); // smoothed px/s
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const previousZoom = useRef(1);
   const focus = useRef(new THREE.Vector2(.54, .5));
@@ -42,6 +61,7 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
   const trailAnchor = useRef(new THREE.Vector3(.54, .5, -100));
   const uniforms = useMemo(() => ({
     uSdf: { value: sdf }, uDye: { value: null as THREE.Texture | null }, uDeformation: { value: null as THREE.Texture | null },
+    uVelocity: { value: null as THREE.Texture | null }, uVelocityTexel: { value: new THREE.Vector2(1, 1) },
     uScene: { value: null as THREE.Texture | null }, uSceneTexel: { value: new THREE.Vector2(1, 1) },
     uSize: { value: new THREE.Vector2(size.width, size.height) },
     uSdfTexel: { value: new THREE.Vector2(1 / sdf.image.width, 1 / sdf.image.height) },
@@ -50,6 +70,15 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
     uZoom: { value: 1 }, uOpacity: { value: 1 }, uFade: { value: 1 },
     uIdle: { value: new THREE.Vector3(0, 0, 1) },
     uAspect: { value: size.width / size.height }, uLensK: { value: LENS_K }, uLensBlur: { value: LENS_BLUR },
+    uRefract: { value: 0 }, uRefractLimit: { value: 1 }, uExitWobble: { value: 0 }, uShapeFlow: { value: 0 }, uEdgeChroma: { value: 0 }, uScrollSpeed: { value: 0 }, uScrollGlow: { value: 0 },
+    uLensBulge: { value: 0 }, uHoverBlur: { value: 0 }, uChroma: { value: 0 }, uEdgeSoft: { value: 0 },
+    uHeatWidth: { value: 40 }, uHeatOpacity: { value: 0 }, uHeatBlur: { value: 1 }, uDither: { value: 0 },
+    uScrollCalm: { value: 1 }, uColorRamp: { value: 2.5 },
+    uSceneLens: { value: 0 }, uInnerBlur: { value: 0 }, uHeatReach: { value: 1 }, uScrollHeat: { value: 0 },
+    uScrollNoise: { value: 0 }, uHeatGrain: { value: 0 },
+    uSwell: { value: 0 }, uRestEdge: { value: 0 }, uTrailOpacity: { value: 0 }, uTrailReach: { value: 1 },
+    uBaseBlur: { value: 0 }, uViewSize: { value: new THREE.Vector2(size.width, size.height) },
+    ...edgeLensUniforms(),
   }), [sdf, size.width, size.height]);
 
   useLayoutEffect(() => {
@@ -67,7 +96,7 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
     let previous: { x: number; y: number } | null = null;
     const move = (event: PointerEvent) => {
       if (event.pointerType === "touch" || failed.current || document.hidden || progressRef.current >= .46) return;
-      if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea")) return;
+      if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea, [data-intro-ignore]")) return;
       const rect = gl.domElement.getBoundingClientRect();
       const x = (event.clientX - rect.left) / rect.width;
       const y = 1 - (event.clientY - rect.top) / rect.height;
@@ -80,18 +109,29 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
       const dy = previous && fresh ? point.y - previous.y : 0;
       previous = point;
       const reach = (active.current ? Math.min(175, rect.width * .38) : Math.min(90, rect.width * .2)) * zoom;
-      if (!distanceAt || Math.abs(distanceAt(x, y, rect.width, rect.height, zoom)) > reach) return;
-      if (pending.length >= 12) pending.shift();
-      pending.push({ ...point, dx, dy });
+      if (!distanceAt || Math.abs(distanceAt(x, y, rect.width, rect.height, zoom * CUTOUT_SCALE)) > reach) return;
+      // Lay the stroke down continuously: one splat per pointer event left a
+      // row of separate dye beads on fast moves, which printed as ribs in the
+      // colour. Sub-steps every ~10px share the event's impulse.
+      const travelPx = Math.hypot(dx * rect.width, dy * rect.height) * zoom;
+      const steps = Math.min(6, Math.max(1, Math.ceil(travelPx / 10)));
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        if (pending.length >= 48) pending.shift();
+        pending.push({ x: point.x - dx * (1 - t), y: point.y - dy * (1 - t), dx: dx / steps, dy: dy / steps, w: 1 / steps });
+      }
       focusTarget.current.set(point.x, point.y);
       if (!active.current) focus.current.copy(focusTarget.current);
       lastInput.current = performance.now();
+      lastPointer.current = lastInput.current;
       invalidate();
     };
     const visibility = () => { if (document.hidden) { previous = null; stop(); } };
     let scrollY = window.scrollY;
     const scroll = () => {
       scrollInput.current += window.scrollY - scrollY;
+      scrollTravel.current += Math.abs(window.scrollY - scrollY);
+      lastScroll.current = performance.now();
       scrollY = window.scrollY;
       // Intro scrolled fully past: nothing visible to update.
       if (progressRef.current >= 1) return;
@@ -111,6 +151,7 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
       distanceSampler.current = null;
       field.current?.dispose(); field.current = null;
       frame.current?.dispose(); frame.current = null;
+      composite.current?.dispose(); composite.current = null;
     };
   }, [gl, size.width, size.height, progressRef, invalidate, onActive, sdf]);
 
@@ -124,6 +165,13 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
     const oldZoom = previousZoom.current;
     let justActivated = false;
     previousZoom.current = zoom;
+    // Scroll speed (px/s, decaying), for the colour glow/grain and edge smear.
+    const step = Math.max(delta, 1 / 240);
+    scrollSpeed.current = Math.max(scrollTravel.current / step, scrollSpeed.current * Math.exp(-step * 5));
+    scrollTravel.current = 0;
+    const scrollAmount = Math.min(1, scrollSpeed.current / 1400);
+    // Keep rendering while the scroll smear decays, or it would freeze on screen.
+    if (scrollAmount > .005 && progressRef.current < 1) invalidate();
     try {
       if (!plate || !shader || failed.current || document.hidden) return;
       if (progressRef.current >= .46) {
@@ -139,20 +187,21 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
         const sample = distanceSampler.current;
         let { x, y } = pointer.current ?? { x: .54, y: .5 };
         if (sample) {
+          const hitZoom = zoom * CUTOUT_SCALE;
           for (let i = 0; i < 2; i++) {
-            const d = sample(x, y, size.width, size.height, zoom);
+            const d = sample(x, y, size.width, size.height, hitZoom);
             if (Math.abs(d) < 8) break;
-            const nx = sample(x + 2 / size.width, y, size.width, size.height, zoom) - sample(x - 2 / size.width, y, size.width, size.height, zoom);
-            const ny = sample(x, y + 2 / size.height, size.width, size.height, zoom) - sample(x, y - 2 / size.height, size.width, size.height, zoom);
+            const nx = sample(x + 2 / size.width, y, size.width, size.height, hitZoom) - sample(x - 2 / size.width, y, size.width, size.height, hitZoom);
+            const ny = sample(x, y + 2 / size.height, size.width, size.height, hitZoom) - sample(x, y - 2 / size.height, size.width, size.height, hitZoom);
             const length = Math.hypot(nx, ny);
             if (length < .001) break;
             x -= nx / length * d / size.width;
             y -= ny / length * d / size.height;
           }
-          if (x >= 0 && x <= 1 && y >= 0 && y <= 1 && Math.abs(sample(x, y, size.width, size.height, zoom)) < 90 * zoom) {
+          if (x >= 0 && x <= 1 && y >= 0 && y <= 1 && Math.abs(sample(x, y, size.width, size.height, hitZoom)) < 90 * zoom) {
             const point = materialPoint(x, y, zoom);
             const previous = materialPoint(x, y, oldZoom);
-            if (queue.current.length >= 12) queue.current.shift();
+            if (queue.current.length >= 48) queue.current.shift();
             queue.current.push({ ...point,
               dx: (point.x - previous.x) * .8 + (x - .54) * amount / size.height * .15 / zoom,
               dy: (point.y - previous.y) * .8 - amount / size.height * .18 / zoom });
@@ -203,15 +252,33 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
       queue.current.length = 0;
       shader.uniforms.uDye.value = field.current.texture;
       shader.uniforms.uDeformation.value = field.current.deformationTexture;
+      shader.uniforms.uVelocity.value = field.current.velocityTexture;
+      (shader.uniforms.uVelocityTexel.value as THREE.Vector2).copy(field.current.velocityTexel);
       shader.uniforms.uTime.value = now;
       focus.current.lerp(focusTarget.current, 1 - Math.exp(-Math.min(delta, .05) * fluidTuning.focusFollow));
       shader.uniforms.uFocus.value.copy(focus.current);
       shader.uniforms.uZoom.value = zoom;
+      const look = shader.uniforms, h = hoverLook;
+      look.uRefract.value = h.refraction; look.uRefractLimit.value = h.refractionLimit;
+      look.uLensBulge.value = h.lens; look.uHoverBlur.value = h.hoverBlur; look.uChroma.value = h.chroma;
+      look.uEdgeSoft.value = h.edgeSoftness; look.uHeatWidth.value = h.heatWidth; look.uHeatOpacity.value = h.heatOpacity;
+      look.uHeatBlur.value = h.heatBlur; look.uDither.value = h.dither; look.uLensBlur.value = h.sceneLensBlur;
+      // Grain grows with scroll speed (hides banding while the colour moves).
+      look.uScrollSpeed.value = scrollAmount; look.uScrollGlow.value = h.scrollGlow; look.uEdgeChroma.value = h.edgeChroma;
+      look.uScrollNoise.value = scrollAmount * h.scrollNoise;
+      look.uHeatGrain.value = h.heatGrain; look.uExitWobble.value = h.exitWobble; look.uShapeFlow.value = h.shapeFlow;
+      look.uSwell.value = h.swell; look.uRestEdge.value = h.restEdge; look.uBaseBlur.value = h.restBlur;
+      look.uTrailOpacity.value = h.trailOpacity; look.uTrailReach.value = h.trailReach;
+      look.uColorRamp.value = h.colorRamp;
+      look.uScrollCalm.value = 1 - THREE.MathUtils.smoothstep(progressRef.current, .004, .05);
+      look.uSceneLens.value = h.sceneLens; look.uInnerBlur.value = h.innerBlur; look.uHeatReach.value = h.heatReach;
+      look.uScrollHeat.value = h.scrollHeat * THREE.MathUtils.smoothstep(progressRef.current, 0, .3);
       // Same resting drift as the SVG (LogoHoverMask), so takeover is seamless.
       const idle = cutoutIdle(performance.now(), progressRef.current);
       (shader.uniforms.uIdle.value as THREE.Vector3).set(idle.x, idle.y, idle.scale);
       shader.uniforms.uOpacity.value = 1 - THREE.MathUtils.smoothstep(progressRef.current, .3, .46);
-      shader.uniforms.uFade.value = 1 - THREE.MathUtils.smoothstep(age, fluidTuning.fadeStart, SETTLE_SECONDS);
+      // Ease out with a long gentle tail (smootherstep), not a linear-ish drop.
+      shader.uniforms.uFade.value = 1 - THREE.MathUtils.smootherstep(age, fluidTuning.fadeStart, SETTLE_SECONDS);
       plate.visible = true;
       if (!active.current) { active.current = true; justActivated = true; onActive(true); }
       invalidate();
@@ -244,7 +311,43 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
           shader.uniforms.uScene.value = frame.current;
           shader.uniforms.uSceneTexel.value.set(1 / drawingSize.x, 1 / drawingSize.y);
           shader.uniforms.uAspect.value = size.width / size.height;
-          gl.render(postScene, state.camera);
+          setEdgeLens(shader.uniforms, Math.min(1, scrollSpeed.current / 1400));
+          const smear = smearMaterial.current;
+          const su = shader.uniforms;
+          // Smear: its own envelope (not the long colour tail); it stays on
+          // through scrolling — only the bulge switches off there.
+          // Eased envelope: builds up over smearIn while the pointer moves,
+          // then releases slowly over smearOut once it stops (exponential, so
+          // it glides out rather than cutting off).
+          // Pointer movement OR scrolling keeps it alive (scroll no longer kills it).
+          const inputAge = (performance.now() - Math.max(lastPointer.current, lastScroll.current)) / 1000;
+          const target = inputAge < hoverLook.smearHold ? 1 : 0;
+          const tau = target > smearLevel.current ? hoverLook.smearIn : hoverLook.smearOut;
+          smearLevel.current += (target - smearLevel.current) * (1 - Math.exp(-Math.min(delta, .1) / Math.max(tau, .01)));
+          const envelope = THREE.MathUtils.smoothstep(smearLevel.current, 0, 1);
+          const smearAmount = hoverLook.hoverSmear * envelope * su.uOpacity.value;
+          if (smear && smearAmount > .002) {
+            // Composite offscreen, then smear the whole image around the cursor.
+            if (!composite.current || composite.current.width !== drawingSize.x || composite.current.height !== drawingSize.y) {
+              composite.current?.dispose();
+              composite.current = new THREE.WebGLRenderTarget(drawingSize.x, drawingSize.y, { depthBuffer: false });
+            }
+            gl.setRenderTarget(composite.current);
+            gl.render(postScene, state.camera);
+            gl.setRenderTarget(null);
+            const m = smear.uniforms, f = su.uFocus.value as THREE.Vector2, z = su.uZoom.value as number;
+            m.uComposite.value = composite.current.texture;
+            (m.uTexel.value as THREE.Vector2).set(1 / drawingSize.x, 1 / drawingSize.y);
+            (m.uFocus.value as THREE.Vector2).set((f.x - .54) * z + .54, (f.y - .5) * z + .5);
+            (m.uSize.value as THREE.Vector2).set(size.width, size.height);
+            m.uAmount.value = smearAmount;
+            m.uRadius.value = (su.uFocusRadius.value as number) * z * hoverLook.smearRadius;
+            m.uDispersion.value = hoverLook.smearDispersion;
+            m.uFalloff.value = hoverLook.smearFalloff;
+            gl.render(smearScene, state.camera);
+          } else {
+            gl.render(postScene, state.camera);
+          }
           // Shader/texture warm-up must not consume the first visible wake.
           if (justActivated) lastInput.current = performance.now();
         } else if (lensOn && frame.current && lensMaterial.current) {
@@ -252,6 +355,10 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
           u.uScene.value = frame.current;
           u.uSceneTexel.value.set(1 / drawingSize.x, 1 / drawingSize.y);
           u.uAspect.value = size.width / size.height;
+          u.uLensBlur.value = hoverLook.sceneLensBlur;
+          u.uBaseBlur.value = hoverLook.restBlur;
+          setEdgeLens(u, Math.min(1, scrollSpeed.current / 1400));
+          (u.uViewSize.value as THREE.Vector2).set(size.width, size.height);
           gl.render(lensScene, state.camera);
         }
       }
@@ -262,11 +369,18 @@ export function FluidLogoMask({ progressRef, onActive }: { progressRef: RefObjec
     <planeGeometry args={[2, 2]} />
     <shaderMaterial ref={lensMaterial} vertexShader={fluidVertex} fragmentShader={sceneLensFragment}
       uniforms={{ uScene: { value: null }, uSceneTexel: { value: new THREE.Vector2(1, 1) },
-        uAspect: { value: 1 }, uLensK: { value: LENS_K }, uLensBlur: { value: LENS_BLUR } }}
+        uAspect: { value: 1 }, uLensK: { value: LENS_K }, uLensBlur: { value: LENS_BLUR },
+        uBaseBlur: { value: 0 }, uViewSize: { value: new THREE.Vector2(1, 1) }, ...edgeLensUniforms() }}
       depthTest={false} depthWrite={false} toneMapped={false} />
   </mesh>, lensScene)}{createPortal(<mesh ref={mesh} visible={false} frustumCulled={false}>
     <planeGeometry args={[2, 2]} />
     <shaderMaterial ref={material} uniforms={uniforms} vertexShader={fluidVertex} fragmentShader={fluidMaskFragment}
       depthTest={false} depthWrite={false} toneMapped={false} />
-  </mesh>, postScene)}</>;
+  </mesh>, postScene)}{createPortal(<mesh frustumCulled={false}>
+    <planeGeometry args={[2, 2]} />
+    <shaderMaterial ref={smearMaterial} vertexShader={fluidVertex} fragmentShader={hoverSmearFragment}
+      uniforms={{ uComposite: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uFocus: { value: new THREE.Vector2(.54, .5) },
+        uSize: { value: new THREE.Vector2(1, 1) }, uAmount: { value: 0 }, uRadius: { value: 200 }, uDispersion: { value: 0 }, uFalloff: { value: 1 } }}
+      depthTest={false} depthWrite={false} toneMapped={false} />
+  </mesh>, smearScene)}</>;
 }

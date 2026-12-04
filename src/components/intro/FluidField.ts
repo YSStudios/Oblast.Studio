@@ -1,8 +1,10 @@
 import * as THREE from "three";
+import { hoverLook } from "./hoverLook";
 import { fluidTuning } from "./fluidTuning";
 import { advectionFragment, curlFragment, deformationFragment, divergenceFragment, fluidVertex, gradientFragment, pressureFragment, splatFragment, viscosityFragment, vorticityFragment } from "./fluidShaders";
 
-export type FluidSplat = { x: number; y: number; dx: number; dy: number };
+/** `w` scales the dye (sub-stepped strokes split one event's dye). */
+export type FluidSplat = { x: number; y: number; dx: number; dy: number; w?: number };
 type Pair = { read: THREE.WebGLRenderTarget; write: THREE.WebGLRenderTarget };
 const swap = (pair: Pair) => { const old = pair.read; pair.read = pair.write; pair.write = old; };
 
@@ -62,7 +64,7 @@ export class FluidField {
     this.curlPass = this.material(curlFragment, { uVelocity: null });
     this.vorticity = this.material(vorticityFragment, { uVelocity: null, uCurl: null, uDt: 0 });
     this.deform = this.material(deformationFragment, { uVelocity: null, uPrevious: null, uFieldTexel: this.dyeTexel,
-      uSize: new THREE.Vector2(width, height), uDt: 0, uMaxOffset: Math.min(110, width * .2) });
+      uSize: new THREE.Vector2(width, height), uDt: 0, uMaxOffset: Math.min(22, width * .045) });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.splat);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
@@ -105,6 +107,9 @@ export class FluidField {
 
   get texture() { return this.dye.read.texture; }
   get deformationTexture() { return this.deformation.read.texture; }
+  get velocityTexture() { return this.velocity.read.texture; }
+  /** Simulation texel (velocity is stored in texels per second). */
+  get velocityTexel() { return this.texel; }
 
   step(dt: number, splats: FluidSplat[]) {
     const previous = this.renderer.getRenderTarget();
@@ -118,7 +123,8 @@ export class FluidField {
           THREE.MathUtils.clamp(point.dy * fluidTuning.velocityImpulse / this.texel.y, -limit, limit), 0);
         u.uInput.value = this.velocity.read.texture;
         this.pass(this.splat, this.velocity.write); swap(this.velocity);
-        u.uValue.value.set(.2, .5, .8);
+        const w = point.w ?? 1;
+        u.uValue.value.set(.2 * w, .5 * w, .8 * w);
         u.uInput.value = this.dye.read.texture;
         this.pass(this.splat, this.dye.write); swap(this.dye);
       }
@@ -131,7 +137,8 @@ export class FluidField {
       this.pass(this.viscosity, this.viscousSource);
       diffusion.uOriginal.value = this.viscousSource.texture;
       // Thin, water-like: low viscosity (was 90 — syrupy).
-      diffusion.uViscosity.value = dt * 25;
+      // Thicker water: damps grid-scale swirls (fine ribs) without losing the flow.
+      diffusion.uViscosity.value = dt * 55;
       for (let i = 0; i < 4; i++) {
         diffusion.uVelocity.value = this.velocity.read.texture;
         this.pass(this.viscosity, this.velocity.write); swap(this.velocity);
@@ -167,7 +174,8 @@ export class FluidField {
       u.uVelocity.value = this.velocity.read.texture;
       u.uInput.value = this.dye.read.texture;
       u.uInputTexel.value = this.dyeTexel;
-      u.uDissipation.value = Math.exp(-dt * .65);
+      // Dye lingers as the colour trail (rate tunable in the ?debug panel).
+      u.uDissipation.value = Math.exp(-dt * hoverLook.trailFade);
       this.pass(this.advect, this.dye.write); swap(this.dye);
     } finally {
       this.renderer.setRenderTarget(previous);
