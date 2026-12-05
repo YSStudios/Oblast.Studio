@@ -6,8 +6,6 @@ import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
-import { LiquidMask, type LiquidMaskProps } from "./LiquidMask";
-import { MaskTestPattern } from "./MaskTestPattern";
 import { FluidLogoMask } from "./FluidLogoMask";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 
@@ -265,15 +263,12 @@ function SceneLifecycle({ onReady, onFailure, progressRef }: { onReady?: () => v
 type IntroSceneProps = {
   progressRef: RefObject<number>;
   className?: string;
-  liquid?: Omit<LiquidMaskProps, "progressRef">;
   onReady?: () => void;
   onFailure?: () => void;
-  testPattern?: boolean;
-  liquidRun?: number;
   onFluidActive?: (active: boolean) => void;
 };
 
-export function IntroScene({ progressRef, className, liquid, onReady, onFailure, testPattern, liquidRun = 0, onFluidActive }: IntroSceneProps) {
+export function IntroScene({ progressRef, className, onReady, onFailure, onFluidActive }: IntroSceneProps) {
   return (
     <Canvas
       className={className}
@@ -298,8 +293,6 @@ export function IntroScene({ progressRef, className, liquid, onReady, onFailure,
         <Lights />
         <CameraRig progressRef={progressRef} />
         <SceneLifecycle onReady={onReady} onFailure={onFailure} progressRef={progressRef} />
-        {testPattern ? <MaskTestPattern /> : null}
-        {liquid ? <LiquidMask key={liquidRun} {...liquid} progressRef={progressRef} /> : null}
         {onFluidActive ? <FluidLogoMask progressRef={progressRef} onActive={onFluidActive} /> : null}
       </Suspense>
     </Canvas>

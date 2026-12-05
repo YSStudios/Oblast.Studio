@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const sharp = createRequire(require.resolve('next/package.json'))('sharp');
-const width = 1040, height = 492, spread = 32;
+const width = 1040, height = 492;
 const { data } = await sharp('public/brand/ob-symbol.svg').resize(width, height).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 
 function edt(inside) {
@@ -44,7 +44,6 @@ function edt(inside) {
   return grid;
 }
 const toInside = edt(true), toOutside = edt(false);
-const pixels = Buffer.alloc(width * height);
 // Flood-fill transparent exterior; unvisited transparent pixels are counters.
 const exterior = new Uint8Array(width * height);
 const queue = new Int32Array(width * height);
@@ -63,15 +62,13 @@ while (head < tail) {
 }
 const contour = Buffer.alloc(width * height * 4);
 const contourSpread = 256;
-for (let i = 0; i < pixels.length; i++) {
+for (let i = 0; i < width * height; i++) {
   const d = data[i * 4 + 3] >= 128 ? -(Math.sqrt(toOutside[i]) - .5) : Math.sqrt(toInside[i]) - .5;
-  pixels[i] = Math.round((Math.max(-1, Math.min(1, d / spread)) * .5 + .5) * 255);
   const encoded = Math.round((Math.max(-1, Math.min(1, d / contourSpread)) * .5 + .5) * 65535);
   contour[i * 4] = encoded >> 8;
   contour[i * 4 + 1] = encoded & 255;
   contour[i * 4 + 2] = data[i * 4 + 3] < 128 && !exterior[i] ? 255 : 0;
   contour[i * 4 + 3] = 255;
 }
-await sharp(pixels, { raw: { width, height, channels: 1 } }).png().toFile('public/brand/ob-symbol-sdf.png');
 await sharp(contour, { raw: { width, height, channels: 4 } }).png().toFile('public/brand/ob-contour-sdf.png');
-console.log(`Wrote ${width}x${height} lab SDF (+/-${spread}px) and packed contour SDF (+/-${contourSpread}px)`);
+console.log(`Wrote ${width}x${height} packed contour SDF (+/-${contourSpread}px)`);

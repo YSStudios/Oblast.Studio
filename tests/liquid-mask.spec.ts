@@ -71,7 +71,7 @@ test("intro animates grain with idle fluid, skips, and stays skipped on return",
 });
 
 test("fluid warps the SVG opening, reveals more background, and carries a heat rim", async ({ page }) => {
-  test.setTimeout(75000); // two full settle cycles (6.5s each) plus scrolling
+  test.setTimeout(75000); // two full settle cycles plus scrolling
   const errors: string[] = [];
   page.on("console", (msg) => { if (msg.type() === "error" || msg.text().includes("Fluid hover unavailable")) errors.push(msg.text()); });
   await page.goto("/");
@@ -156,7 +156,7 @@ test("fluid warps the SVG opening, reveals more background, and carries a heat r
   await expect(svg, "scroll must continue the existing warp").toHaveAttribute("data-hover-state", "active");
   await page.waitForTimeout(150);
   await expect(svg).toHaveAttribute("data-hover-state", "active");
-  // Settle is 6.5s after the last input (longer trails) plus scroll momentum.
+  // Settle runs a few seconds after the last input, plus scroll momentum.
   await expect(svg).toHaveAttribute("data-hover-state", "idle", { timeout: 10000 });
   expect(errors).toEqual([]);
 });
@@ -245,52 +245,6 @@ test("scroll alone wakes the fluid and it reforms after the trailing wake", asyn
   await expect(svg).toBeVisible();
 });
 
-test("all presets render actual assets and protected pixels stay identical", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/lab/liquid-mask");
-  await expect(page.getByTestId("liquid-preview").locator("canvas")).toBeVisible();
-  await page.waitForTimeout(3000);
-  for (const mode of ["seal", "ink", "ripple", "wake", "logo", "sweep"]) {
-    await page.getByRole("combobox", { name: "Preset", exact: true }).selectOption(mode);
-    await page.waitForTimeout(350);
-    await page.getByRole("button", { name: "Pause", exact: true }).click();
-    await page.getByTestId("liquid-preview").screenshot({ path: `test-results/liquid-${mode}.png` });
-    await expect(page.getByText("WebGL is unavailable.", { exact: false })).toHaveCount(0);
-  }
-  await page.getByRole("combobox", { name: "Preset", exact: true }).selectOption("seal");
-  await page.getByLabel("Checkerboard and text").check();
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
-  await page.getByLabel("Time", { exact: true }).fill("0.9");
-  await page.getByLabel("Original / processed split").check();
-  await page.waitForTimeout(200);
-  const preview = page.getByTestId("liquid-preview");
-  const original = await preview.screenshot();
-  await page.getByLabel("Original / processed split").uncheck();
-  await page.waitForTimeout(200);
-  const processed = await preview.screenshot();
-  const metadata = await sharp(original).metadata();
-  const region = { left: Math.floor(metadata.width * .27), top: Math.floor(metadata.height * .46), width: 70, height: 40 };
-  const a = await sharp(original).extract(region).raw().toBuffer();
-  const b = await sharp(processed).extract(region).raw().toBuffer();
-  expect(new Set(a).size, "comparison region must contain actual test content, not a blank plate").toBeGreaterThan(4);
-  expect(Buffer.compare(a, b), "protected interior must be byte-identical to original").toBe(0);
-  const outside = await sharp(processed).extract({ left: 2, top: 2, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-  expect([...outside]).toEqual([255, 255, 255]);
-  await page.getByRole("combobox", { name: "Debug view", exact: true }).selectOption("1");
-  await page.waitForTimeout(100);
-  const alpha = await preview.screenshot({ path: "test-results/liquid-alpha.png" });
-  const insideAlpha = await sharp(alpha).extract({ left: Math.floor(metadata.width / 2), top: Math.floor(metadata.height / 2), width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-  const outsideAlpha = await sharp(alpha).extract({ left: 2, top: 2, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-  expect([...insideAlpha]).toEqual([255, 255, 255]);
-  expect([...outsideAlpha]).toEqual([0, 0, 0]);
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export JSON" }).click();
-  expect((await download).suggestedFilename()).toBe("oblast-liquid-seal.json");
-  expect(errors.filter((s) => !s.includes("favicon"))).toEqual([]);
-});
-
 test("narrow viewport and orientation resize keep the intro and navigation usable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
@@ -330,7 +284,7 @@ test("scrolling back up through the finished intro restores the scene and cutout
   await expect.poll(() => intro.locator("canvas").evaluate((c) =>
     getComputedStyle(c.closest('[class*="stage"]') as Element).opacity)).toBe("1");
   const svg = page.getByTestId("intro-logo-mask");
-  // Scrolling back wakes the fluid; the SVG returns once it settles (6.5s).
+  // Scrolling back wakes the fluid; the SVG returns once it settles.
   await expect(svg).toBeVisible({ timeout: 10000 });
   // The cutout is still alive: idle drift keeps moving and hover still wakes the fluid.
   const contour = page.getByTestId("intro-logo-contour");

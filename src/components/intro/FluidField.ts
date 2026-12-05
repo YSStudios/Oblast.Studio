@@ -44,8 +44,10 @@ export class FluidField {
       const long = Math.min(1024, Math.round(short * Math.max(this.aspect, 1 / this.aspect)));
       return width >= height ? [long, short] : [short, long];
     };
-    const [w, h] = dimensions(128);
-    const [dw, dh] = dimensions(512);
+    // Velocity stays coarse; dye was 512 — 256 keeps trails soft enough and
+    // cuts the expensive advect/deform targets roughly 4× in pixels.
+    const [w, h] = dimensions(96);
+    const [dw, dh] = dimensions(256);
     this.texel = new THREE.Vector2(1 / w, 1 / h);
     this.dyeTexel = new THREE.Vector2(1 / dw, 1 / dh);
     this.velocity = this.pair(w, h);
@@ -139,7 +141,7 @@ export class FluidField {
       // Thin, water-like: low viscosity (was 90 — syrupy).
       // Thicker water: damps grid-scale swirls (fine ribs) without losing the flow.
       diffusion.uViscosity.value = dt * 55;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 2; i++) {
         diffusion.uVelocity.value = this.velocity.read.texture;
         this.pass(this.viscosity, this.velocity.write); swap(this.velocity);
       }
@@ -152,7 +154,7 @@ export class FluidField {
       this.divergencePass.uniforms.uVelocity.value = this.velocity.read.texture;
       this.pass(this.divergencePass, this.divergence);
       this.pressurePass.uniforms.uDivergence.value = this.divergence.texture;
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 5; i++) {
         this.pressurePass.uniforms.uPressure.value = this.pressure.read.texture;
         this.pass(this.pressurePass, this.pressure.write); swap(this.pressure);
       }

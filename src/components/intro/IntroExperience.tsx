@@ -6,6 +6,7 @@ import { TransitionLink as Link } from "@/components/transitions/TransitionLink"
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { IntroBoundary } from "./IntroBoundary";
 import { LogoHoverMask } from "./LogoHoverMask";
+import { getIntroTuneOpen, subscribeIntroTune } from "./introTuneStore";
 import styles from "./IntroExperience.module.scss";
 
 const IntroScene = dynamic(
@@ -13,10 +14,8 @@ const IntroScene = dynamic(
   { ssr: false },
 );
 
-// Leva tuning panel, only with `?debug` in the URL (kept out of the main bundle).
-const IntroDebugPanel = dynamic(() => import("./IntroDebugPanel"), { ssr: false });
 const noSubscribe = () => () => {};
-const debugRequested = () => new URLSearchParams(window.location.search).has("debug");
+const urlWantsDebug = () => new URLSearchParams(window.location.search).has("debug");
 
 function clamp01(n: number) {
   return Math.min(1, Math.max(0, n));
@@ -33,14 +32,18 @@ type RevealPhase = "idle" | "preparing" | "complete";
 type Phase = "cover" | "scene" | "done";
 
 export function IntroExperience() {
-  const debug = useSyncExternalStore(noSubscribe, debugRequested, () => false);
+  const tuneOpen = useSyncExternalStore(subscribeIntroTune, getIntroTuneOpen, () => false);
+  const urlDebug = useSyncExternalStore(noSubscribe, urlWantsDebug, () => false);
+  // Force the intro back on when tuning, without remounting an already-live intro.
+  const forceIntro = urlDebug || tuneOpen;
   const reduced = useReducedMotion();
-  const [dismissed, setDismissed] = useState(false);
+  const [sessionSkip, setSessionSkip] = useState(false);
+  const showIntro = !reduced && (forceIntro || !sessionSkip);
   const [reveal, setReveal] = useState<RevealPhase>("idle");
   const [fluidActive, setFluidActive] = useState(false);
   const handleFluidActive = useCallback((active: boolean) => setFluidActive(active), []);
   const handleReady = useCallback(() => setReveal("complete"), []);
-  const handleFailure = useCallback(() => { setDismissed(true); setReveal("complete"); }, []);
+  const handleFailure = useCallback(() => { setSessionSkip(true); setReveal("complete"); }, []);
   const pinRef = useRef<HTMLElement>(null);
   const progressRef = useRef(0);
   const veilRef = useRef<HTMLDivElement>(null);
@@ -49,6 +52,9 @@ export function IntroExperience() {
   const [phase, setPhase] = useState<Phase>("cover");
   // Gate WebGL until after mount so SSR/hydration markup stays identical.
   const [canvasOn, setCanvasOn] = useState(false);
+  // Prevents re-entering "preparing" (white fallback flash) when the tune
+  // panel opens while the intro is already running.
+  const booted = useRef(false);
 
   const applyProgress = useCallback((p: number) => {
     progressRef.current = p;
@@ -83,12 +89,12 @@ export function IntroExperience() {
   useEffect(() => {
     let seen = false;
     try { seen = sessionStorage.getItem(SESSION_KEY) === "1"; } catch { /* Storage may be unavailable. */ }
-    // `?intro` in the URL always replays the intro (handy for review/QA).
-    // `?debug` (the tuning panel) replays it too: there is nothing to tune otherwise.
     const params = new URLSearchParams(window.location.search);
-    if (params.has("intro") || params.has("debug")) seen = false;
-    if (seen) setDismissed(true);
-    if (reduced || dismissed || seen) {
+    const force = params.has("intro") || params.has("debug") || getIntroTuneOpen();
+    if (seen && !force) setSessionSkip(true);
+
+    if (!showIntro) {
+      booted.current = false;
       document.documentElement.dataset.intro = "done";
       setCanvasOn(false);
       return () => {
@@ -96,9 +102,13 @@ export function IntroExperience() {
       };
     }
 
-    document.documentElement.dataset.intro = "cover";
-    setCanvasOn(true);
-    setReveal("preparing");
+    const firstBoot = !booted.current;
+    booted.current = true;
+    if (firstBoot) {
+      document.documentElement.dataset.intro = "cover";
+      setCanvasOn(true);
+      setReveal("preparing");
+    }
 
     let raf = 0;
     const update = () => {
@@ -123,18 +133,20 @@ export function IntroExperience() {
       cancelAnimationFrame(raf);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
-      delete document.documentElement.dataset.intro;
+      // Only clear the dataset when the intro is actually going away — not when
+      // React re-runs this effect because forceIntro flipped while still shown.
+      if (!booted.current) delete document.documentElement.dataset.intro;
     };
-  }, [applyProgress, reduced, dismissed]);
+  }, [applyProgress, showIntro]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
-    if (reduced || dismissed) return;
+    if (!showIntro) return;
     document.documentElement.dataset.intro = phase;
-    if (phase === "done") {
+    if (phase === "done" && !forceIntro) {
       try { sessionStorage.setItem(SESSION_KEY, "1"); } catch { /* Best effort. */ }
     }
-  }, [phase, reduced, dismissed]);
+  }, [phase, showIntro, forceIntro]);
 
   // Never wait indefinitely for unavailable model / decoder / WebGL resources.
   useEffect(() => {
@@ -154,12 +166,10 @@ export function IntroExperience() {
     setReveal("complete");
   };
 
-  // The tuning panel stays reachable even when the intro itself is not shown.
-  if (reduced || dismissed) return debug ? <IntroDebugPanel /> : null;
+  if (!showIntro) return null;
 
   return (
     <section ref={pinRef} className={styles.pin} aria-label="Intro" data-liquid-state={reveal}>
-      {debug ? <IntroDebugPanel /> : null}
       <div ref={stageRef} className={styles.stage}>
         {canvasOn ? (
           <IntroBoundary onFailure={handleFailure}>
@@ -172,6 +182,7 @@ export function IntroExperience() {
 
         {reveal === "idle" || reveal === "preparing" ? <div className={styles.fallback} aria-hidden="true" /> : null}
 
+        {/* Hidden while fluid owns the plate; fluid shader now matches this SVG's soft edge. */}
         <div ref={veilRef} className={styles.veilWrap} aria-hidden="true" style={{ visibility: fluidActive ? "hidden" : "visible" }}>
           <LogoHoverMask active={fluidActive} progressRef={progressRef} />
         </div>

@@ -162,42 +162,15 @@ void main() {
 `;
 
 
-// Scene lens (shared by the resting lens pass and the hover compositor so the
-// takeover matches): a soft lens blur that ramps up toward the top and bottom
-// of the frame. (uLensK is kept for tuning but currently unused.)
+// Soft rest blur for the scene through the cutout (shared by the resting lens
+// pass and the hover compositor). Frame-edge smear was removed: the white plate
+// covers the periphery where it would show, so it cost GPU for almost no look.
 const sceneLensGlsl = /* glsl */ `
-uniform float uAspect, uLensK, uLensBlur, uBaseBlur;
-uniform float uEdgeBlur, uEdgeRadius, uEdgeSmooth, uEdgeDispersion, uMotion, uMotionBlur;
+uniform float uBaseBlur;
 uniform vec2 uViewSize;
 vec3 lensScene(sampler2D tex, vec2 uv, vec2 texel) {
   vec2 lo=texel*.5, hi=1.-texel*.5;
-  // Edge lens smear (after Atelier's sphere-gallery lens blur): toward the
-  // frame edges each pixel is smeared along the ray to the centre, with R/B
-  // spread apart; scroll speed (uMotion) pulls the clear zone in and adds smear.
-  vec2 toCenter=uv-.5;
-  float edgeRadius=uEdgeRadius*(1.-.7*uMotion);
-  float mask=smoothstep(edgeRadius,edgeRadius+uEdgeSmooth,length(toCenter));
-  float amount=mask*mask*uEdgeBlur+mask*uMotion*uMotionBlur;
-  if(amount>.002) {
-    vec3 col=vec3(0.);
-    float total=0.;
-    // Per-pixel jitter: fixed steps repeat thin bright details as rows of
-    // ghost lines; jittered steps integrate into a smooth (grainy) smear.
-    float jitter=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
-    for(int i=0;i<12;i++) {
-      float p=(float(i)+jitter)/12.;
-      float w=1.-p*.6;
-      float scale=1.-amount*p;
-      float spread=uEdgeDispersion*amount*p;
-      col.r+=texture2D(tex,clamp(.5+toCenter*(scale+spread),lo,hi)).r*w;
-      col.g+=texture2D(tex,clamp(.5+toCenter*scale,lo,hi)).g*w;
-      col.b+=texture2D(tex,clamp(.5+toCenter*(scale-spread),lo,hi)).b*w;
-      total+=w;
-    }
-    return col/total;
-  }
-  // Centre: only the light uniform rest blur (one read when sub-pixel).
-  vec2 radius=uBaseBlur/uViewSize+vec2(uLensBlur*.5,uLensBlur)*smoothstep(.16,.5,abs(uv.y-.5));
+  vec2 radius=uBaseBlur/uViewSize;
   if(max(radius.x*uViewSize.x,radius.y*uViewSize.y)<.35) return texture2D(tex,clamp(uv,lo,hi)).rgb;
   vec3 col=vec3(0.);
   for(int i=0;i<10;i++) {
@@ -349,10 +322,23 @@ void main() {
   }
   vec3 field=vec3(red,green,blue);
   float soften=uEdgeSoft*max(activity,wet)*uZoom;
-  // Gaussian edge (logistic ≈ normal CDF), matching the resting SVG's
-  // feGaussianBlur of the same σ, plus extra softness while active.
-  vec3 sigma=max(vec3(uRestEdge*uZoom+soften),max(vec3(uZoom),fwidth(field))*.6);
+  // Plate edge must match the resting SVG's feGaussianBlur (hoverLook.restEdge).
+  // Deformation makes the SDF isosurface noisy — widen sigma with fwidth and a
+  // small extra blur of the distance so hover never snaps to a hard silhouette.
+  float edgePx=uRestEdge*uZoom+soften;
+  vec3 fw=max(vec3(uZoom),fwidth(field));
+  vec3 sigma=edgePx>.5 ? max(vec3(edgePx),fw*1.25)+vec3(edgePx*.35) : fw*.75;
   vec3 coverage=1./(1.+exp(1.702*field/sigma));
+  // Distance blur on the plate channel only when the resting edge is soft.
+  float plateField=green;
+  if(edgePx>.5) {
+    vec2 e=1.5*edgePx/uSize;
+    float blur=(green+contourField(warped+vec2(e.x,0),activity)+contourField(warped-vec2(e.x,0),activity)
+      +contourField(warped+vec2(0,e.y),activity)+contourField(warped-vec2(0,e.y),activity))/5.;
+    plateField=mix(green,blur,clamp(activity*.7+.35,0.,1.));
+  }
+  float plateSigma=edgePx>.5 ? max(edgePx,fwidth(plateField)*1.25)+edgePx*.35 : fwidth(plateField)*.75;
+  float plateCover=1./(1.+exp(1.702*plateField/plateSigma));
 
   // Heat sits on the OUTSIDE of the cutout only (the plate side, field > 0),
   // hugging the edge; the inside is left to the lens. Scrolling ramps it up.
@@ -396,7 +382,10 @@ void main() {
   float glow=uScrollSpeed*uScrollGlow;
   heat=min(heat*(1.+.3*glow),vec3(1.));
   float heatAlpha=clamp(max(rim*uHeatOpacity,trail)*(1.+uScrollHeat)*(1.+.7*glow),0.,.97)*uOpacity;
-  vec3 plateAlpha=(1.-coverage)*uOpacity;
+  // Soft white plate from the blurred distance (matches SVG), chroma only on the
+  // spectral outline; scene shows through (1 - plate).
+  vec3 plateAlpha=vec3(1.-plateCover)*uOpacity;
+  plateAlpha=mix(plateAlpha,(1.-coverage)*uOpacity,clamp(separation*.5,0.,.35));
 
   // The scene is only sampled where it shows through (most of the screen is
   // opaque plate): refracted, lens-magnified, and blurred by the water.
@@ -431,13 +420,14 @@ void main() {
       content=mix(content,blurred,wetMix);
     }
   }
-  vec3 color=heat*heatAlpha+(plateAlpha+content*(1.-plateAlpha))*(1.-heatAlpha);
   // Triangular dither: breaks 8-bit banding in the soft gradients.
   vec2 seed=gl_FragCoord.xy+fract(uTime*7.31)*vec2(97.,57.);
   float n=fract(sin(dot(seed,vec2(12.9898,78.233)))*43758.5453)+fract(sin(dot(seed,vec2(39.346,11.135)))*24634.6345)-1.;
   // Base dither everywhere, plus a visible film grain inside the colour that
   // swells with scroll speed — both break up gradient banding.
   float grain=uDither/255.+(heatAlpha+trail*.5)*(uHeatGrain+uScrollNoise*.14)+uScrollNoise*.02;
+  // Soft white plate over scene (same composite as the resting SVG mask), then heat.
+  vec3 color=heat*heatAlpha+(plateAlpha+content*(1.-plateAlpha))*(1.-heatAlpha);
   color+=n*grain;
   gl_FragColor=vec4(color,1.);
 }

@@ -210,6 +210,15 @@ export function ProjectCursor() {
 
     // Resolve what is under the pointer: project tile or text.
     const resolve = (el: Element | null) => {
+      // Dev tune panels restore the native cursor — park the custom one.
+      if (el?.closest("[data-native-cursor], #leva__root")) {
+        tileEl = null;
+        root.dataset.text = "false";
+        root.dataset.grid = "false";
+        setVisible(false);
+        show(null);
+        return;
+      }
       const tile = (el?.closest("[data-cursor='project']") as HTMLElement | null) ?? null;
       if (tile !== tileEl) {
         tileEl = tile;
@@ -233,6 +242,12 @@ export function ProjectCursor() {
       }
       target.x = e.clientX;
       target.y = e.clientY;
+      const overNative = Boolean((e.target as Element | null)?.closest?.("[data-native-cursor], #leva__root"));
+      if (overNative) {
+        setVisible(false);
+        resolve(e.target as Element);
+        return;
+      }
       if (!visible) {
         // Appear in place rather than sliding in from the last position.
         pos.x = target.x;

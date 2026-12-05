@@ -31,7 +31,7 @@ export default function DatamoshDebug() {
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
 
-  return <details ref={root} className={styles.menu} data-datamosh-debug>
+  return <details ref={root} className={styles.menu} data-datamosh-debug data-native-cursor>
     <summary><span className={styles.indicator} />Datamosh <span className={styles.shortcut}>⌥ D</span></summary>
     <div className={styles.panel}>
       <div className={styles.heading}><strong>Signal controls</strong><span>DEV</span></div>

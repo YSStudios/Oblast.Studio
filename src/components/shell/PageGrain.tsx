@@ -1,5 +1,12 @@
+"use client";
+
 import type { CSSProperties } from "react";
+import { useSyncExternalStore } from "react";
+import { introEffectDefaults, introEffects, subscribeIntroEffects } from "@/components/intro/introEffects";
 import styles from "./PageGrain.module.scss";
+
+const grainEnabled = () => introEffects.pageGrain;
+const grainEnabledServer = () => introEffectDefaults.pageGrain;
 
 // Fine monochrome film grain, rasterised once by the browser from an SVG noise
 // tile (stretched to full contrast, opaque). The layer is jumped around at
@@ -23,6 +30,8 @@ const grainImage = `url("data:image/svg+xml,${encodeURIComponent(tile)}")`;
 
 /** Animated grain across the whole page (intro included), under the cursor. */
 export function PageGrain() {
+  const on = useSyncExternalStore(subscribeIntroEffects, grainEnabled, grainEnabledServer);
+  if (!on) return null;
   return (
     <div
       className={styles.grain}

@@ -93,6 +93,16 @@ html.has-custom-cursor :is(input, textarea, select, [contenteditable="true"]) {
   cursor: auto !important;
 }
 
+// Dev / tune surfaces need a real pointer (sliders, Leva, Datamosh debug).
+html.has-custom-cursor :is(
+  [data-native-cursor],
+  [data-native-cursor] *,
+  #leva__root,
+  #leva__root *
+) {
+  cursor: auto !important;
+}
+
 ::selection {
   background: var(--color-ink);
   color: var(--color-canvas);

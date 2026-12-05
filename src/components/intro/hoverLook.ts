@@ -6,14 +6,15 @@ export const hoverLookDefaults = {
   // Water
   refraction: 0.012, // scene/edge shift per px/s of flow
   refractionLimit: 240, // px/s where the shift starts to saturate
-  shapeFlow: 0.2, // how much the fluid itself pushes the outline (lens does the rest)
+  shapeFlow: 0.12, // how much the fluid itself pushes the outline (kept low to avoid jaggies)
   exitWobble: 0.35, // the bulge breathes this much as the hover eases out
   lens: 0.4, // magnifying bulge under the cursor
   swell: 0, // px the cutout grows while hovered (0 = same shape as at rest)
   // Lens blur look (the rest values are shared by the resting SVG, so hover
   // and rest have the same shape and blur)
-  restBlur: 1, // px scene blur inside the cutout at rest and hovered
-  restEdge: 1.2, // px gaussian edge softness at rest and hovered
+  restBlur: 1, // px scene blur inside the cutout (not the plate silhouette)
+  // Match LogoHoverMask's authored feGaussianBlur (~0.35 viewBox → ~7px at 1920w).
+  restEdge: 7, // px gaussian edge softness for SVG + fluid plate silhouette
   sceneLens: 0.65, // magnification of the scene inside the cutout near the cursor
   smearRadius: 1.3, // × the hover radius: how far the smear reaches
   smearFalloff: 2.2, // width of the smear's soft outer tail (× reach)
@@ -42,12 +43,6 @@ export const hoverLookDefaults = {
   heatGrain: 0.05, // film grain inside the colour
   scrollNoise: 1, // extra grain at scroll speed (× ~0.14 in the colour)
   // Page
-  sceneLensBlur: 0, // legacy top/bottom blur (replaced by the edge smear)
-  edgeBlur: 0.22, // edge lens smear strength (sphere-gallery style)
-  edgeRadius: 0.3, // clear zone radius from the centre (UV)
-  edgeSmooth: 0.5, // how gradually the smear ramps in
-  edgeDispersion: 0.12, // R/B spread inside the smear
-  motionBlur: 0.35, // extra smear at scroll speed
   pageGrain: 0.14,
 };
 

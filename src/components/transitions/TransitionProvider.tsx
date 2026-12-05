@@ -11,6 +11,7 @@ import { transitionConfig } from "./presets";
 import { getTransitionPerformance } from "./performance";
 
 const DatamoshDebug = dynamic(() => import("./DatamoshDebug"), { ssr: false });
+const IntroTune = dynamic(() => import("@/components/intro/IntroTune"), { ssr: false });
 
 let engineModule: Promise<typeof import("./DatamoshEngine")> | undefined;
 function loadEngine() {
@@ -218,5 +219,5 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
   }, [finish, releaseEngine]);
 
   const value = useMemo(() => ({ navigate, warm, ready }), [navigate, warm, ready]);
-  return <Context.Provider value={value}>{children}<DatamoshOverlay canvasRef={canvas} overlayRef={overlay} />{process.env.NODE_ENV === "development" && <DatamoshDebug />}</Context.Provider>;
+  return <Context.Provider value={value}>{children}<DatamoshOverlay canvasRef={canvas} overlayRef={overlay} />{process.env.NODE_ENV === "development" && <><IntroTune /><DatamoshDebug /></>}</Context.Provider>;
 }
