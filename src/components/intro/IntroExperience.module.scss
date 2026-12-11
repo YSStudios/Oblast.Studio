@@ -15,22 +15,20 @@
   height: 100svh;
   width: 100%;
   overflow: hidden;
-  background: #fff;
+  background: #fff url("/media/intro/cover-landscape.jpg") center / cover;
+
+  @media (orientation: portrait) {
+    background-image: url("/media/intro/cover-portrait.jpg");
+  }
   z-index: calc(var(--z-header) + 5);
 }
 
-.canvas {
-  position: absolute !important;
-  inset: 0;
-  width: 100% !important;
-  height: 100% !important;
-  background: url("/media/intro/sky.jpg") center / cover;
-}
-
-.fallback {
+.video {
   position: absolute;
   inset: 0;
-  background: url("/media/intro/sky.jpg") center / cover;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .veilWrap {
@@ -38,9 +36,7 @@
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  // Zoom through the filled bridge between O and B (not a counter).
-  transform-origin: 54% 50%;
-  will-change: transform, opacity;
+  will-change: opacity;
 }
 
 .veilSvg {

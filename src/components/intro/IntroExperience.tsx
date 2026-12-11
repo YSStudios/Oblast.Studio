@@ -1,18 +1,26 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TransitionLink as Link } from "@/components/transitions/TransitionLink";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
-import { IntroBoundary } from "./IntroBoundary";
-import { LogoHoverMask } from "./LogoHoverMask";
+import { LogoMask } from "./LogoMask";
 import { getIntroTuneOpen, subscribeIntroTune } from "./introTuneStore";
 import styles from "./IntroExperience.module.scss";
 
-const IntroScene = dynamic(
-  () => import("./IntroScene").then((m) => m.IntroScene),
-  { ssr: false },
-);
+const PORTRAIT = "(orientation: portrait)";
+const FRAME_INTERVAL = 1 / 30;
+
+function subscribeOrientation(change: () => void) {
+  const media = window.matchMedia(PORTRAIT);
+  media.addEventListener("change", change);
+  return () => media.removeEventListener("change", change);
+}
+
+function seekScene(video: HTMLVideoElement, progress: number) {
+  if (!Number.isFinite(video.duration)) return;
+  const time = Math.max(0, video.duration - FRAME_INTERVAL) * progress;
+  if (Math.abs(video.currentTime - time) >= FRAME_INTERVAL / 2) video.currentTime = time;
+}
 
 const noSubscribe = () => () => {};
 const urlWantsDebug = () => new URLSearchParams(window.location.search).has("debug");
@@ -27,7 +35,6 @@ function smoothstep(edge0: number, edge1: number, x: number) {
 }
 
 const SESSION_KEY = "oblast:intro:fluid-contour:seen:v2";
-type RevealPhase = "idle" | "preparing" | "complete";
 
 type Phase = "cover" | "scene" | "done";
 
@@ -37,36 +44,26 @@ export function IntroExperience() {
   // Force the intro back on when tuning, without remounting an already-live intro.
   const forceIntro = urlDebug || tuneOpen;
   const reduced = useReducedMotion();
-  const [sessionSkip, setSessionSkip] = useState(false);
-  const showIntro = !reduced && (forceIntro || !sessionSkip);
-  const [reveal, setReveal] = useState<RevealPhase>("idle");
-  const [fluidActive, setFluidActive] = useState(false);
-  const handleFluidActive = useCallback((active: boolean) => setFluidActive(active), []);
-  const handleReady = useCallback(() => setReveal("complete"), []);
-  const handleFailure = useCallback(() => { setSessionSkip(true); setReveal("complete"); }, []);
+  const [sessionSkip, setSessionSkip] = useState<boolean | null>(null);
+  const showIntro = !reduced && (forceIntro || sessionSkip === false);
+  const portrait = useSyncExternalStore(subscribeOrientation, () => window.matchMedia(PORTRAIT).matches, () => false);
+  const scene = portrait ? "/media/intro/cover-portrait" : "/media/intro/cover-landscape";
+  const videoRef = useRef<HTMLVideoElement>(null);
   const pinRef = useRef<HTMLElement>(null);
   const progressRef = useRef(0);
   const veilRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const skipRef = useRef<HTMLButtonElement>(null);
   const [phase, setPhase] = useState<Phase>("cover");
-  // Gate WebGL until after mount so SSR/hydration markup stays identical.
-  const [canvasOn, setCanvasOn] = useState(false);
-  // Prevents re-entering "preparing" (white fallback flash) when the tune
-  // panel opens while the intro is already running.
-  const booted = useRef(false);
-
   const applyProgress = useCallback((p: number) => {
     progressRef.current = p;
+    if (videoRef.current) seekScene(videoRef.current, p);
 
-    const zoom = smoothstep(0.05, 0.4, p);
     const coverFade = 1 - smoothstep(0.04, 0.26, p);
     const veilFade = 1 - smoothstep(0.3, 0.46, p);
     const stageFade = 1 - smoothstep(0.86, 1, p);
-    const scale = 1 + zoom * 24;
 
     if (veilRef.current) {
-      veilRef.current.style.transform = `scale(${scale})`;
       veilRef.current.style.opacity = String(veilFade);
     }
     if (skipRef.current) {
@@ -91,24 +88,12 @@ export function IntroExperience() {
     try { seen = sessionStorage.getItem(SESSION_KEY) === "1"; } catch { /* Storage may be unavailable. */ }
     const params = new URLSearchParams(window.location.search);
     const force = params.has("intro") || params.has("debug") || getIntroTuneOpen();
-    if (seen && !force) setSessionSkip(true);
+    setSessionSkip(seen && !force);
+  }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
-    if (!showIntro) {
-      booted.current = false;
-      document.documentElement.dataset.intro = "done";
-      setCanvasOn(false);
-      return () => {
-        delete document.documentElement.dataset.intro;
-      };
-    }
-
-    const firstBoot = !booted.current;
-    booted.current = true;
-    if (firstBoot) {
-      document.documentElement.dataset.intro = "cover";
-      setCanvasOn(true);
-      setReveal("preparing");
-    }
+  useEffect(() => {
+    if (!showIntro) return;
 
     let raf = 0;
     const update = () => {
@@ -133,28 +118,17 @@ export function IntroExperience() {
       cancelAnimationFrame(raf);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
-      // Only clear the dataset when the intro is actually going away — not when
-      // React re-runs this effect because forceIntro flipped while still shown.
-      if (!booted.current) delete document.documentElement.dataset.intro;
     };
   }, [applyProgress, showIntro]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
-    if (!showIntro) return;
-    document.documentElement.dataset.intro = phase;
-    if (phase === "done" && !forceIntro) {
+    document.documentElement.dataset.intro = showIntro ? phase : "done";
+    if (showIntro && phase === "done" && !forceIntro) {
       try { sessionStorage.setItem(SESSION_KEY, "1"); } catch { /* Best effort. */ }
     }
   }, [phase, showIntro, forceIntro]);
 
-  // Never wait indefinitely for unavailable model / decoder / WebGL resources.
-  useEffect(() => {
-    if (reveal !== "preparing") return;
-    // Dev compiles the scene on first load; give it longer before falling back.
-    const timeout = window.setTimeout(handleFailure, process.env.NODE_ENV === "development" ? 20000 : 7000);
-    return () => window.clearTimeout(timeout);
-  }, [reveal, handleFailure]);
+  useEffect(() => () => { delete document.documentElement.dataset.intro; }, []);
 
   const skipToSite = () => {
     const el = pinRef.current;
@@ -163,28 +137,29 @@ export function IntroExperience() {
     window.dispatchEvent(new CustomEvent("oblast:scroll", { detail: top }));
     window.scrollTo({ top, behavior: "auto" });
     applyProgress(1);
-    setReveal("complete");
   };
 
   if (!showIntro) return null;
 
   return (
-    <section ref={pinRef} className={styles.pin} aria-label="Intro" data-liquid-state={reveal}>
-      <div ref={stageRef} className={styles.stage}>
-        {canvasOn ? (
-          <IntroBoundary onFailure={handleFailure}>
-            <IntroScene progressRef={progressRef} className={styles.canvas}
-              onReady={handleReady} onFailure={handleFailure} onFluidActive={handleFluidActive} />
-          </IntroBoundary>
-        ) : (
-          <div className={styles.fallback} aria-hidden="true" />
-        )}
-
-        {reveal === "idle" || reveal === "preparing" ? <div className={styles.fallback} aria-hidden="true" /> : null}
-
-        {/* Hidden while fluid owns the plate; fluid shader now matches this SVG's soft edge. */}
-        <div ref={veilRef} className={styles.veilWrap} aria-hidden="true" style={{ visibility: fluidActive ? "hidden" : "visible" }}>
-          <LogoHoverMask active={fluidActive} progressRef={progressRef} />
+    <section ref={pinRef} className={styles.pin} aria-label="Intro">
+      <div ref={stageRef} className={styles.stage} data-native-cursor>
+        <video
+          key={scene}
+          ref={videoRef}
+          className={styles.video}
+          src={`${scene}.mp4`}
+          poster={`${scene}.jpg`}
+          preload="auto"
+          muted
+          playsInline
+          aria-hidden="true"
+          data-testid="intro-scene"
+          onLoadedMetadata={(event) => seekScene(event.currentTarget, progressRef.current)}
+          onError={(event) => { event.currentTarget.hidden = true; }}
+        />
+        <div ref={veilRef} className={styles.veilWrap} aria-hidden="true">
+          <LogoMask progressRef={progressRef} />
         </div>
 
         <div className={styles.cover}>
@@ -205,16 +180,9 @@ export function IntroExperience() {
           <div aria-hidden="true" />
         </div>
 
-        {canvasOn ? (
-          <button
-            ref={skipRef}
-            type="button"
-            className={styles.skip}
-            onClick={skipToSite}
-          >
-            Skip intro
-          </button>
-        ) : null}
+        <button ref={skipRef} type="button" className={styles.skip} onClick={skipToSite}>
+          Skip intro
+        </button>
       </div>
     </section>
   );

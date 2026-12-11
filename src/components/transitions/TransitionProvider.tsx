@@ -22,6 +22,11 @@ function allowed() {
   return transitionConfig.enabled && (process.env.NODE_ENV !== "development" || getDebugSettings().enabled) && !connection?.saveData && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function introVisible() {
+  const phase = document.documentElement.dataset.intro;
+  return phase === "cover" || phase === "scene";
+}
+
 type Request = { id: number; href: string; path: string; source: string; pushed: boolean; resolving: boolean; timer: number; visuals: TransitionVisual[] };
 type Controller = { navigate(href: string, link: HTMLAnchorElement): boolean; warm(): void; ready(path: string): void };
 const Context = createContext<Controller | null>(null);
@@ -64,9 +69,9 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
   }, [releaseEngine]);
 
   const warm = useCallback(() => {
-    if (!allowed()) return;
+    if (!allowed() || introVisible()) return;
     void loadEngine().then(async ({ DatamoshEngine }) => {
-      if (engine.current || !canvas.current || active.current) return;
+      if (engine.current || !canvas.current || active.current || introVisible()) return;
       try {
         engine.current = new DatamoshEngine(canvas.current, () => { finish(); releaseEngine(); });
         const warming = engine.current;
@@ -80,15 +85,22 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!getTransitionPerformance().mobile) return;
-    // Touch has no hover: prepare after initial rendering instead of compiling
-    // shaders synchronously during the first tap.
+    // Keep mobile prewarm off the cover, then prepare during idle before the first tap.
     let idle = 0;
-    const timer = window.setTimeout(() => {
+    const prepare = () => {
+      if (introVisible()) return;
+      observer.disconnect();
       if ("requestIdleCallback" in window) idle = window.requestIdleCallback(warm, { timeout: 2000 });
       else warm();
+    };
+    const observer = new MutationObserver(prepare);
+    const timer = window.setTimeout(() => {
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-intro"] });
+      prepare();
     }, 1200);
     return () => {
       clearTimeout(timer);
+      observer.disconnect();
       if (idle) window.cancelIdleCallback(idle);
     };
   }, [warm]);

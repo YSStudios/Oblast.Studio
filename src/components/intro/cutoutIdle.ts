@@ -1,10 +1,5 @@
 // Gentle idle movement for the resting OB cutout: a slow, organic drift plus a
 // faint breathing scale, in the mask SVG's 100×100 viewBox units.
-//
-// Shared by the resting SVG (LogoHoverMask applies it) and the fluid
-// compositor (fluidMaskFragment applies the inverse to its shape lookup), so
-// when hover hands the cutout to the compositor the shape doesn't jump.
-// Both evaluate it from performance.now() and the same scroll progress.
 
 /** Logo centre in viewBox units: translate(10 31.1) scale(0.153846) of 520×246. */
 export const CUTOUT_CENTER = { x: 50, y: 31.1 + (246 * 0.153846) / 2 } as const;
@@ -12,7 +7,7 @@ export const CUTOUT_CENTER = { x: 50, y: 31.1 + (246 * 0.153846) / 2 } as const;
 /**
  * Base enlargement of the cutout, about the scroll zoom's pivot (54%, 50%):
  * scaling about the same point the zoom uses keeps the zoom aimed at the OB
- * bridge, and pointer hit-testing can treat it as extra zoom.
+ * bridge.
  */
 export const CUTOUT_SCALE = 1.14;
 export const CUTOUT_PIVOT = { x: 54, y: 50 } as const;
@@ -43,8 +38,12 @@ export function cutoutIdle(timeMs: number, progress: number): CutoutIdle {
   };
 }
 
-/** SVG transform for the cutout group (about the logo centre). */
-export function cutoutIdleTransform({ x, y, scale }: CutoutIdle) {
+/** Scale the vector path through the bridge between O and B, in SVG units. */
+export function cutoutTransform({ x, y, scale }: CutoutIdle, progress: number) {
   const { x: cx, y: cy } = CUTOUT_CENTER;
-  return `translate(${(x + cx).toFixed(3)} ${(y + cy).toFixed(3)}) scale(${scale.toFixed(5)}) translate(${-cx} ${-cy.toFixed(3)})`;
+  const { x: px, y: py } = CUTOUT_PIVOT;
+  const zoom = 1 + 24 * smoothstep(0.05, 0.4, progress);
+  const tx = px + (x + cx - px) * zoom;
+  const ty = py + (y + cy - py) * zoom;
+  return `translate(${tx.toFixed(3)} ${ty.toFixed(3)}) scale(${(scale * zoom).toFixed(5)}) translate(${-cx} ${-cy.toFixed(3)})`;
 }

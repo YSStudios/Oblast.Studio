@@ -40,7 +40,6 @@ export default function IntroTune() {
     <details
       ref={root}
       className={styles.menu}
-      data-intro-ignore
       data-lenis-prevent
       data-native-cursor
       onToggle={(event) => setIntroTuneOpen((event.currentTarget as HTMLDetailsElement).open)}
@@ -50,7 +49,7 @@ export default function IntroTune() {
         Intro
         <span className={styles.shortcut}>⌥ I</span>
       </summary>
-      <p className={styles.hint}>Rest blur off = sharp SVG plate + no cutout blur. Intensity → rest blur / rest edge px. ↳ = needs fluid.</p>
+      <p className={styles.hint}>Tune the logo drift, plate edge and page grain.</p>
     </details>
     {open ? <IntroDebugPanel /> : null}
   </>;

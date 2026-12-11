@@ -1,16 +1,11 @@
-// Master switches for whole intro effect groups. Mutated by the tune panel;
-// read every frame by FluidLogoMask / LogoHoverMask / PageGrain.
-
 export const introEffectDefaults = {
-  fluidHover: true, // GPU fluid + hover compositor (SVG mask stays if off)
-  sceneWarp: true, // hover warps/blurs the 3D scene; off = only the white mask/heat moves
-  heat: true, // colour rim / trails on the cutout
-  hoverSmear: true, // directional smear around the cursor
-  restBlur: true, // soft blur amount through the cutout when the lens pass runs
-  restBlurAlways: false, // keep rest blur painted every frame (canvas keeps ticking · mid cost)
-  pageGrain: true, // site-wide CSS grain
-  idleDrift: true, // resting cutout drift / breath
+  idleDrift: true,
+  pageGrain: false,
+  softEdge: false,
 };
+
+export const introLookDefaults = { restEdge: 7, pageGrain: 0.14 };
+export const introLook = { ...introLookDefaults };
 
 export type IntroEffects = typeof introEffectDefaults;
 
