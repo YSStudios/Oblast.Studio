@@ -62,7 +62,7 @@ export function IntroExperience() {
     const zoom = smoothstep(0.05, 0.4, p);
     const coverFade = 1 - smoothstep(0.04, 0.26, p);
     const veilFade = 1 - smoothstep(0.3, 0.46, p);
-    const stageFade = 1 - smoothstep(0.86, 1, p);
+    const stageFade = 1 - smoothstep(0.9, 1, p);
     const scale = 1 + zoom * 24;
 
     if (veilRef.current) {

@@ -2,7 +2,7 @@
 
 .pin {
   position: relative;
-  height: 420vh;
+  height: 900vh;
   margin-inline: calc(-1 * var(--edge));
   margin-top: calc(-1 * (var(--header-height) + env(safe-area-inset-top)));
   width: calc(100% + 2 * var(--edge));

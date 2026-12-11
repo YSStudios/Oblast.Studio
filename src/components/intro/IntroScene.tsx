@@ -7,16 +7,13 @@ import { useGLTF } from "@react-three/drei";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { FluidLogoMask } from "./FluidLogoMask";
+import { LiquidPath } from "./LiquidPath";
+import { cameraT, flightAt, type FlightState } from "./introPath";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 
-// Matches the Blender HeroCamera framing after glTF Y-up conversion.
-const TARGET = new THREE.Vector3(0, 0.85, 0);
-const START_RADIUS = 15;
-// Near-horizon framing so the HDRI sky (not its dark nadir) fills the frame.
-const START_PHI = THREE.MathUtils.degToRad(72);
-const START_THETA = THREE.MathUtils.degToRad(22);
+// Sky drift: equirect u per second (the map wraps seamlessly horizontally).
+const SKY_DRIFT = 0.0055;
 
-const NEON = new THREE.Color("#b8ff0c");
 
 /**
  * Visible sky as a dome (reliable) + HDR PMREM for reflections.
@@ -32,9 +29,44 @@ function Sky() {
     const t = jpg.clone();
     t.colorSpace = THREE.SRGBColorSpace;
     t.mapping = THREE.UVMapping;
+    t.wrapS = THREE.RepeatWrapping;
     t.needsUpdate = true;
     return t;
   }, [jpg]);
+
+  // Moving sky: the map drifts sideways and its clouds flow with a slow,
+  // liquid UV warp. Only the visible dome animates; reflections stay static.
+  const skyTime = useMemo(() => ({ value: 0 }), []);
+  const domeMaterial = useMemo(() => {
+    const material = new THREE.MeshBasicMaterial({
+      map: domeMap, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false,
+    });
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uSkyTime = skyTime;
+      shader.fragmentShader = `uniform float uSkyTime;\n${shader.fragmentShader}`.replace(
+        "#include <map_fragment>",
+        `vec2 skyUv = vMapUv;
+        skyUv += vec2(
+          sin(skyUv.y * 19.0 + uSkyTime * 0.33) + sin(skyUv.x * 41.0 - uSkyTime * 0.21) * 0.6,
+          cos(skyUv.x * 27.0 + uSkyTime * 0.27) + sin(skyUv.y * 33.0 + uSkyTime * 0.18) * 0.5
+        ) * 0.0022;
+        // Lift the sky so every direction shows moving clouds (no ground, no
+        // horizon line). Near-natural proportions across the view band; only
+        // the never-seen bottom of the dome is squeezed just above the horizon.
+        skyUv.y = skyUv.y >= 0.38
+          ? 0.52 + (skyUv.y - 0.38) * (0.46 / 0.62)
+          : 0.5 + 0.02 * (skyUv.y / 0.38);
+        diffuseColor *= texture2D(map, skyUv);`,
+      );
+    };
+    return material;
+  }, [domeMap, skyTime]);
+
+  useFrame(() => {
+    const t = performance.now() / 1000;
+    skyTime.value = t;
+    domeMap.offset.x = (t * SKY_DRIFT) % 1;
+  });
 
   useLayoutEffect(() => {
     jpg.colorSpace = THREE.SRGBColorSpace;
@@ -71,30 +103,30 @@ function Sky() {
       }
       envTarget?.dispose();
       domeMap.dispose();
+      domeMaterial.dispose();
     };
-  }, [domeMap, gl, jpg, scene]);
+  }, [domeMap, domeMaterial, gl, jpg, scene]);
+
+  // Keep the dome centred on the camera so the sky reads as infinitely far
+  // away however long the flight is.
+  const dome = useRef<THREE.Mesh>(null);
+  useFrame(({ camera }) => { dome.current?.position.copy(camera.position); });
 
   return (
     <mesh
+      ref={dome}
       frustumCulled={false}
       renderOrder={-1000}
       rotation={[0, Math.PI * 0.85, 0]}
       scale={[-1, 1, 1]}
     >
       <sphereGeometry args={[200, 64, 32]} />
-      <meshBasicMaterial
-        map={domeMap}
-        side={THREE.BackSide}
-        depthWrite={false}
-        depthTest={false}
-        fog={false}
-        toneMapped={false}
-      />
+      <primitive object={domeMaterial} attach="material" />
     </mesh>
   );
 }
 
-function SceneModel() {
+function SceneModel({ progressRef }: { progressRef: RefObject<number> }) {
   const { scene } = useGLTF("/media/intro/oblast-scene.glb", true);
 
   const content = useMemo(() => {
@@ -121,18 +153,8 @@ function SceneModel() {
       mesh.matrix.identity();
       mesh.matrixAutoUpdate = true;
 
-      if (/neon/i.test(name)) {
-        mesh.material = new THREE.MeshStandardMaterial({
-          color: NEON,
-          emissive: new THREE.Color("#c8ff18"),
-          emissiveIntensity: 14,
-          toneMapped: false,
-          roughness: 0.25,
-          metalness: 0,
-        });
-        keep.push(mesh);
-        continue;
-      }
+      // Neon accent tubes are dropped: the chrome logo stands on its own.
+      if (/neon/i.test(name)) continue;
 
       const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mat) => mat.clone());
       mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
@@ -156,7 +178,7 @@ function SceneModel() {
 
   useEffect(() => () => {
     // Geometry/textures belong to useGLTF's cache. Only these cloned materials
-    // are owned by this scene instance (including the neon replacements).
+    // are owned by this scene instance .
     content.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -165,60 +187,59 @@ function SceneModel() {
     });
   }, [content]);
 
+  // The logo stays hidden for the whole flight and materialises only as the
+  // camera arrives (fades in while rising slightly into place).
+  const logo = useRef<THREE.Group>(null);
+  const materials = useMemo(() => {
+    const list: THREE.Material[] = [];
+    content.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) list.push(...(Array.isArray(obj.material) ? obj.material : [obj.material]));
+    });
+    return list;
+  }, [content]);
+  useFrame(() => {
+    const group = logo.current;
+    if (!group) return;
+    const s = cameraT(progressRef.current ?? 0);
+    const reveal = THREE.MathUtils.smoothstep(s, 0.93, 0.995);
+    group.visible = reveal > 0.001;
+    group.position.y = (1 - reveal) * -0.35;
+    for (const m of materials) {
+      const fading = reveal < 0.999;
+      if (m.transparent !== fading) { m.transparent = fading; m.needsUpdate = true; }
+      m.opacity = reveal;
+    }
+  });
+
   return (
-    <group>
+    <group ref={logo} visible={false}>
       <primitive object={content} />
-      <WaterFloor />
     </group>
   );
 }
 
-function WaterFloor() {
-  // Keep the plane modest so the sky stays visible above the horizon.
-  // MeshStandardMaterial only — MeshReflectorMaterial wiped the sky.
-  return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]}>
-      <circleGeometry args={[14, 64]} />
-      <meshStandardMaterial
-        color="#071018"
-        metalness={1}
-        roughness={0.06}
-        envMapIntensity={2.6}
-      />
-    </mesh>
-  );
-}
-
 function CameraRig({ progressRef }: { progressRef: RefObject<number> }) {
-  const spherical = useRef(new THREE.Spherical(START_RADIUS, START_PHI, START_THETA));
-  const camPos = useRef(new THREE.Vector3());
+  const flight = useRef<FlightState>({
+    position: new THREE.Vector3(), look: new THREE.Vector3(), head: 0, headZ: 0, underline: 0,
+  });
 
+  // Straight forward glide; no pans. Turns onto the logo only as it lands.
   useFrame(({ camera }) => {
-    const p = progressRef.current ?? 0;
-
-    const zoomT = smoothstep(0.08, 0.42, p);
-    const orbitT = smoothstep(0.38, 0.84, p);
-    const settleT = smoothstep(0.8, 1, p);
-
-    const radius = THREE.MathUtils.lerp(START_RADIUS, 12, zoomT);
-    const radiusOrbit = THREE.MathUtils.lerp(radius, 13.5, orbitT * 0.5);
-    const radiusFinal = THREE.MathUtils.lerp(radiusOrbit, 15.5, settleT);
-
-    const phi = THREE.MathUtils.lerp(START_PHI, THREE.MathUtils.degToRad(68), zoomT);
-    const theta = START_THETA + orbitT * Math.PI * 1.1 + settleT * 0.12;
-
-    spherical.current.set(radiusFinal, phi, theta);
-    camPos.current.setFromSpherical(spherical.current).add(TARGET);
-    camera.position.copy(camPos.current);
-    camera.lookAt(TARGET);
+    const f = flightAt(progressRef.current ?? 0, flight.current);
+    camera.position.copy(f.position);
+    camera.lookAt(f.look);
   });
 
   return null;
 }
 
-function smoothstep(edge0: number, edge1: number, x: number) {
-  const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
+/** The sky and liquid path move on their own: keep the demand loop ticking. */
+function IntroClock({ progressRef }: { progressRef: RefObject<number> }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useFrame(() => {
+    if (!document.hidden && (progressRef.current ?? 0) < 0.98) invalidate();
+  });
+  return null;
 }
 
 function Lights() {
@@ -229,7 +250,7 @@ function Lights() {
       <directionalLight position={[4, 4.5, -3.5]} intensity={2.4} color="#fff6e8" />
       <directionalLight position={[-3.5, 3, 2]} intensity={0.8} color="#d8e8ff" />
       <directionalLight position={[0.5, 2.5, 4]} intensity={1.2} color="#e8fff0" />
-      <pointLight position={[0, 2.8, 0]} intensity={18} distance={32} color="#c8ff40" />
+      <pointLight position={[0, 2.8, 2]} intensity={10} distance={32} color="#fff1e6" />
     </>
   );
 }
@@ -285,13 +306,15 @@ export function IntroScene({ progressRef, className, onReady, onFailure, onFluid
         gl.toneMappingExposure = 1.3;
         gl.setClearColor("#6ea4d6", 1);
       }}
-      camera={{ fov: 35, near: 0.1, far: 900, position: [4.5, 9, 14.5] }}
+      camera={{ fov: 35, near: 0.1, far: 900, position: [0, 2.3, 140] }}
     >
       <Suspense fallback={null}>
         <Sky />
-        <SceneModel />
+        <SceneModel progressRef={progressRef} />
         <Lights />
+        <LiquidPath progressRef={progressRef} />
         <CameraRig progressRef={progressRef} />
+        <IntroClock progressRef={progressRef} />
         <SceneLifecycle onReady={onReady} onFailure={onFailure} progressRef={progressRef} />
         {onFluidActive ? <FluidLogoMask progressRef={progressRef} onActive={onFluidActive} /> : null}
       </Suspense>
