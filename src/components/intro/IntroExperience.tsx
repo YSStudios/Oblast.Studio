@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TransitionLink as Link } from "@/components/transitions/TransitionLink";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { LiquidReveal } from "./LiquidReveal";
 import { LogoMask } from "./LogoMask";
 import { getIntroTuneOpen, subscribeIntroTune } from "./introTuneStore";
 import styles from "./IntroExperience.module.scss";
@@ -160,6 +161,7 @@ export function IntroExperience() {
         />
         <div ref={veilRef} className={styles.veilWrap} aria-hidden="true">
           <LogoMask progressRef={progressRef} />
+          <LiquidReveal stageRef={stageRef} videoRef={videoRef} progressRef={progressRef} />
         </div>
 
         <div className={styles.cover}>

@@ -3,8 +3,7 @@ https://codepen.io/ksenia-k/pen/dyaeGgO
 
 The fluid simulation shader equations in src/components/intro/fluidShaders.ts
 are adapted from this public CodePen. The renderer integration, OB SVG
-composition, resource lifecycle, vorticity and accumulated deformation passes
-are application-specific.
+composition, warm edge treatment and resource lifecycle are application-specific.
 Public Pen licensing: https://blog.codepen.io/documentation/licensing/
 
 MIT License
