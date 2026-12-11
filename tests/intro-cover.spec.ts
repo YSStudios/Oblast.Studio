@@ -29,16 +29,30 @@ async function scenePixels(scene: Locator) {
   });
 }
 
-test("the resting cover uses its vector logo and leaves the fluid renderer idle", async ({ page }) => {
+async function logoEdgeNear(page: Page, anchors: { x: number; y: number }[]) {
+  return introFor(page).getByTestId("intro-logo-contour").locator("path").evaluate((path: SVGPathElement, targets) => {
+    const matrix = path.getScreenCTM()!;
+    const length = path.getTotalLength();
+    const samples = Array.from({ length: 400 }, (_, i) => {
+      const { x, y } = path.getPointAtLength(length * i / 399).matrixTransform(matrix);
+      return { x, y };
+    });
+    return targets.map((target) => samples.reduce((closest, point) =>
+      Math.hypot(point.x - target.x, point.y - target.y) < Math.hypot(closest.x - target.x, closest.y - target.y)
+        ? point : closest));
+  }, anchors);
+}
+
+test("the resting cover uses its vector logo without a canvas overlay", async ({ page }) => {
   const sceneRequests: string[] = [];
   page.on("request", (request) => {
-    if (/oblast-scene\.glb|sky\.hdr|ob-contour-sdf\.png/.test(request.url())) sceneRequests.push(request.url());
+    if (/oblast-scene\.glb|sky\.hdr/.test(request.url())) sceneRequests.push(request.url());
   });
   await page.goto("/");
   const intro = introFor(page);
   const scene = intro.getByTestId("intro-scene");
   await expect.poll(() => sceneTime(scene)).toBe(0);
-  await expect(intro.getByTestId("intro-liquid-reveal")).toBeHidden();
+  await expect(intro.locator("canvas")).toHaveCount(0);
   expect(sceneRequests).toEqual([]);
 
   const mask = intro.getByTestId("intro-logo-mask");
@@ -53,59 +67,40 @@ test("the resting cover uses its vector logo and leaves the fluid renderer idle"
   expect(await sceneTime(scene)).toBe(0);
 });
 
-test("the fluid trail reveals footage with dye color and settles", async ({ page }) => {
+test("heat follows the bending SVG edge and fades without affecting the white cover", async ({ page }) => {
   await page.goto("/");
   const intro = introFor(page);
-  await expect.poll(() => sceneTime(intro.getByTestId("intro-scene"))).toBe(0);
-  const trail = intro.getByTestId("intro-liquid-reveal");
-  await expect(trail).toBeHidden();
+  const path = intro.getByTestId("intro-logo-contour").locator("path");
+  const heat = intro.getByTestId("intro-logo-heat");
+  const original = await path.getAttribute("d");
+  expect(original).toBeTruthy();
 
-  await page.mouse.move(360, 180);
-  await page.mouse.move(530, 220, { steps: 8 });
-  await expect(trail).toBeVisible();
-  await page.waitForTimeout(1400);
-  await expect(trail).toBeVisible();
-  const shot = await page.screenshot({ clip: { x: 210, y: 85, width: 470, height: 195 } });
-  const pixels: Buffer = await sharp(shot).removeAlpha().raw().toBuffer();
-  let dyedPixels = 0;
+  const outside = { x: 230, y: 80, width: 420, height: 96 };
+  const whiteBefore = await page.screenshot({ clip: outside });
+  await page.mouse.move(360, 120);
+  await page.mouse.move(530, 135, { steps: 8 });
+  await expect(path).toHaveAttribute("d", original!);
+  await expect(heat).toHaveAttribute("visibility", "hidden");
+
+  const edge = await logoEdgeNear(page, [{ x: 360, y: 315 }, { x: 445, y: 290 }, { x: 525, y: 280 }]);
+  for (const point of edge) await page.mouse.move(point.x, point.y, { steps: 5 });
+  await expect(path).not.toHaveAttribute("d", original!);
+  await expect(heat).toHaveAttribute("visibility", "visible");
+  const stroke = await page.screenshot({ clip: { x: 320, y: 245, width: 250, height: 120 } });
+  const pixels: Buffer = await sharp(stroke).removeAlpha().raw().toBuffer();
+  let pinkPixels = 0;
+  let yellowPixels = 0;
   for (let i = 0; i < pixels.length; i += 3) {
-    const [red, green, blue] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-    if (red > 150 && red >= green && green > blue + 14) dyedPixels++;
+    const red = pixels[i], green = pixels[i + 1], blue = pixels[i + 2];
+    if (red > 198 && red > green + 18 && blue > green + 7) pinkPixels++;
+    if (red >= 235 && green >= 225 && blue + 12 < green && red - green < 20) yellowPixels++;
   }
-  expect(dyedPixels).toBeGreaterThan(200);
-  await expect(trail).toBeHidden({ timeout: 9000 });
-
-  await page.mouse.move(660, 200, { steps: 6 });
-  await expect(trail).toBeVisible();
-  await seekTo(page, .34);
-  await expect(trail).toBeHidden();
-  await page.mouse.move(790, 180, { steps: 6 });
-  await expect(trail).toBeHidden();
-
-  await page.goto("/about");
-  await expect(trail).toHaveCount(0);
-});
-
-test("unavailable WebGL leaves the cover and scroll reveal usable", async ({ page }) => {
-  await page.addInitScript(() => {
-    const getContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof getContext>) {
-      if (args[0] === "webgl2" && this.dataset.testid === "intro-liquid-reveal") {
-        this.dataset.unavailableContext = "true";
-        return null;
-      }
-      return getContext.apply(this, args);
-    } as typeof getContext;
-  });
-  await page.goto("/");
-  const intro = introFor(page);
-  await expect.poll(() => sceneTime(intro.getByTestId("intro-scene"))).toBe(0);
-  const trail = intro.getByTestId("intro-liquid-reveal");
-  await page.mouse.move(400, 180);
-  await expect(trail).toHaveAttribute("data-unavailable-context", "true");
-  await expect(trail).toBeHidden();
-  await seekTo(page, .65);
-  await expect(page.locator("html")).toHaveAttribute("data-intro", "scene");
+  expect(pinkPixels).toBeGreaterThan(35);
+  expect(yellowPixels).toBeGreaterThan(35);
+  await expect(intro.locator("canvas")).toHaveCount(0);
+  expect(await page.screenshot({ clip: outside })).toEqual(whiteBefore);
+  await expect(path).toHaveAttribute("d", original!);
+  await expect(heat).toHaveAttribute("visibility", "hidden");
 });
 
 test("the center logo keeps its proportions as the viewport changes", async ({ page }) => {

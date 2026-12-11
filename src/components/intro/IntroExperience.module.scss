@@ -43,18 +43,6 @@
   will-change: opacity;
 }
 
-.liquidReveal {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  visibility: hidden;
-
-  &[data-active="true"] {
-    visibility: visible;
-  }
-}
-
 .veilSvg {
   position: absolute;
   inset: 0;
