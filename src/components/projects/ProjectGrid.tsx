@@ -15,7 +15,7 @@ export function ProjectGrid({
   id?: string;
 }) {
   return (
-    <section id={id} className="project-archive" aria-label={label}>
+    <section id={id} className="project-archive" aria-label={label} tabIndex={id ? -1 : undefined}>
       <ul className="project-grid">
         {projects.map((project, i) => (
           <ProjectTile

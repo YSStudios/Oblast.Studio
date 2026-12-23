@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
 import { alloy } from "./alloy";
 import { hologram } from "./hologram";
+import { departure } from "../timing";
 import { trail } from "./trail";
 import { bindCasting, contact, ribbonGuide } from "./formation";
 
@@ -315,8 +316,12 @@ export async function createFlight(
     const front = mix(-6.32, 6.34, pour);
     const settle = ramp(0.736, 0.879, p);
     mark.visible = p > 0.697;
-    mark.position.set(0, 0.035 * Math.sin(t * 0.48) - 0.18 * (1 - settle), -61);
-    mark.scale.setScalar(Math.min(1.31, 0.785 * camera.aspect));
+    // Lift the mark into the open sky as the first row rises beneath it.
+    const arrival = T.MathUtils.clamp((p - departure) / (1 - departure), 0, 1);
+    // Ease into motion from rest, then follow the centre of the remaining sky.
+    const lift = arrival * (1 - (1 - arrival) ** 8);
+    mark.position.set(0, 0.035 * Math.sin(t * 0.48) - 0.18 * (1 - settle) + 5.31 * lift, -61);
+    mark.scale.setScalar(Math.min(1.31, 0.785 * camera.aspect) * (1 - 0.86 * lift));
     mark.rotation.set(
       -0.15 * (1 - settle) + 0.046 * Math.cos(0.43 * t) + pointer.y * 0.13,
       -0.245 * (1 - settle) + 0.07 * Math.sin(0.36 * t) + pointer.x * 0.18,

@@ -6,11 +6,37 @@ const sharp = createRequire(projectRequire.resolve("next/package.json"))("sharp"
 
 const introFor = (page: Page) => page.getByRole("region", { name: "Intro", exact: true });
 
-async function seekTo(page: Page, progress: number) {
+const workLinks = (page: Page) => page.locator("#selected-work .project-grid > li > a");
+const endOfIntro = 6.25;
+
+async function seekTo(page: Page, screens: number) {
   await introFor(page).evaluate((intro, value) => {
     const top = intro.getBoundingClientRect().top + window.scrollY;
-    window.scrollTo({ top: top + (intro.clientHeight - innerHeight) * value, behavior: "instant" });
-  }, progress);
+    window.scrollTo({ top: top + innerHeight * value, behavior: "instant" });
+  }, screens);
+}
+
+async function expectWorkReady(page: Page) {
+  const first = workLinks(page).first();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName(/\S/);
+  await expect(first).toBeInViewport({ ratio: .9 });
+  await expect(first).toHaveAttribute("href", /^\/work\//);
+  // Check the actual hit target without letting a trial click scroll the page.
+  await expect.poll(() => first.evaluate((link) => {
+    const rect = link.getBoundingClientRect();
+    const gap = rect.top - document.querySelector(".site-header")!.getBoundingClientRect().bottom;
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return { belowHeader: gap >= -2 && gap < 16, interactive: link.contains(hit) };
+  })).toEqual({ belowHeader: true, interactive: true });
+}
+
+async function expectStagger(page: Page) {
+  await seekTo(page, 5.67);
+  await expect.poll(() => workLinks(page).evaluateAll(([first, second]) => {
+    const a = first.getBoundingClientRect().top;
+    const b = second.getBoundingClientRect().top;
+    return a > 0 && a < innerHeight && b - a > 8;
+  })).toBe(true);
 }
 
 async function forceVideoFallback(page: Page) {
@@ -126,7 +152,7 @@ test("the center logo keeps its proportions as the viewport changes", async ({ p
   expect(mobileX).toBeLessThan(desktopX);
 });
 
-test("the flight shows the ribbon, holograms and molten wordmark before the hero and rewinds", async ({ page }) => {
+test("the flight shows the ribbon, holograms and molten wordmark before the work grid and rewinds", async ({ page }) => {
   test.setTimeout(60000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -146,19 +172,19 @@ test("the flight shows the ribbon, holograms and molten wordmark before the hero
     // Sample the composite, excluding the top and bottom UI. WebGL clears its
     // drawing buffer after presentation.
     // Revisit the forming edge after both full frames to verify reverse scroll.
-    for (const progress of [.21, .37, .635, .78, .89, .91, .78]) {
-      await seekTo(page, progress);
+    for (const screens of [1.05, 1.85, 3.175, 3.93, 4.8, 5.19, 3.93]) {
+      await seekTo(page, screens);
       await expect(root).toHaveAttribute("data-intro", "scene");
       await expect(intro.getByTestId("intro-logo-mask").locator("..")).toHaveCSS("opacity", "0");
       await expect.poll(async () => {
         const clip = { x: 0, y: height * .1, width, height: height * .8 };
         // Keep thin specular bands in the narrow phone wordmark.
-        const scale = progress >= .78 ? 2 : 1;
+        const scale = screens >= 3.93 ? 2 : 1;
         const row = 240 * scale * 3;
         const pixels: Buffer = await sharp(await page.screenshot({ clip }))
           .resize(240 * scale, 160 * scale, { fit: "fill" }).removeAlpha().raw().toBuffer();
-        const forming = progress === .78;
-        const finish = progress >= .89;
+        const forming = screens === 3.93;
+        const finish = screens >= 4.8;
         const bands = new Uint32Array(12);
         const accents = new Uint32Array(12);
         let yellow = 0, dark = 0, chrome = 0;
@@ -188,7 +214,7 @@ test("the flight shows the ribbon, holograms and molten wordmark before the hero
             chrome++;
           }
         }
-        const project = progress === .37 || progress === .635;
+        const project = screens === 1.85 || screens === 3.175;
         return {
           yellow: yellow > 15,
           body: !project || dark > 300,
@@ -197,15 +223,26 @@ test("the flight shows the ribbon, holograms and molten wordmark before the hero
           chrome: !finish || (chrome > 20 && bands.filter((count) => count >= 3).length >= 5),
           intertwined: !finish || bands.filter((count, bin) => count >= 3 && accents[bin] >= 3).length >= 2,
         };
-      }, { timeout: 8000, message: `Flight at ${progress} in ${width}×${height}` })
+      }, { timeout: 8000, message: `Flight at ${screens} screens in ${width}×${height}` })
         .toEqual({ yellow: true, body: true, formingFromLeft: true, chrome: true, intertwined: true });
     }
+
+    await seekTo(page, 5.19);
+    await expect(workLinks(page).first()).not.toBeInViewport();
+    if (width === 1200) await expectStagger(page);
+    await seekTo(page, endOfIntro);
+    await expect(root).toHaveAttribute("data-intro", "done");
+    await expectWorkReady(page);
+    if (width === 1200) {
+      await expect.poll(() => workLinks(page).evaluateAll(([first, second]) =>
+        Math.abs(first.getBoundingClientRect().top - second.getBoundingClientRect().top))).toBeLessThan(2);
+      await expectStagger(page);
+    }
+    await seekTo(page, 5.19);
+    await expect(root).toHaveAttribute("data-intro", "scene");
+    await expect(workLinks(page).first()).not.toBeInViewport();
   }
 
-  await seekTo(page, 1);
-  await expect(root).toHaveAttribute("data-intro", "done");
-  await expect(page.locator("#hero-title")).toBeInViewport({ ratio: .9 });
-  await expect(page.getByRole("link", { name: "Selected work" })).toBeInViewport();
   await seekTo(page, 0);
   await expect(root).toHaveAttribute("data-intro", "cover");
   await expect(flight.locator("..")).toHaveCSS("opacity", "1");
@@ -225,19 +262,20 @@ test("a failed flight falls back to a video that scrubs in both directions", asy
   const vectorScale = () => contour.evaluate((element: SVGGElement) =>
     element.transform.baseVal.getItem(1).matrix.a);
   const restingScale = await vectorScale();
-  await seekTo(page, .15);
+  await seekTo(page, .75);
   await expect.poll(vectorScale).toBeGreaterThan(restingScale * 4);
   await expect(mask.locator("..")).toHaveCSS("transform", "none");
   const stageOpacity = () => scene.evaluate((element) => getComputedStyle(element.parentElement!).opacity);
 
-  await seekTo(page, .65);
+  await seekTo(page, 3.25);
   await expect(page.locator("html")).toHaveAttribute("data-intro", "scene");
   await expect.poll(() => sceneTime(scene)).toBeGreaterThan(1.8);
   await expect(mask.locator("..")).toHaveCSS("opacity", "0");
   expect(await scenePixels(scene)).not.toBe(restingFrame);
 
-  await seekTo(page, 1);
+  await seekTo(page, endOfIntro);
   await expect(page.locator("html")).toHaveAttribute("data-intro", "done");
+  await expectWorkReady(page);
   await expect.poll(stageOpacity).toBe("0");
 
   await seekTo(page, 0);
@@ -255,10 +293,26 @@ test("the intro can be skipped with the keyboard and stays skipped", async ({ pa
   await introFor(page).getByRole("button", { name: "Skip intro" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-intro", "done");
+  await expectWorkReady(page);
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
   await page.goto("/about");
   await page.goto("/");
   await expect(introFor(page)).toHaveCount(0);
+  await expectWorkReady(page);
+});
+
+test("returning via the header restores the work grid without the intro distance", async ({ page }) => {
+  await page.goto("/?intro");
+  await introFor(page).getByRole("button", { name: "Skip intro" }).click();
+  await expectWorkReady(page);
+  await workLinks(page).first().click();
+  await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+  await expect(page.locator("html")).not.toHaveAttribute("data-datamosh", "active");
+  await expect(page.locator(".site-header")).toHaveCSS("opacity", "1");
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "OBLAST.STUDIO" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator("html")).not.toHaveAttribute("data-datamosh", "active");
+  await expectWorkReady(page);
 });
 
 test("an orientation change swaps the fallback video and restores its scroll position", async ({ page }) => {
@@ -271,7 +325,7 @@ test("an orientation change swaps the fallback video and restores its scroll pos
   await expect.poll(() => sceneTime(scene)).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-  await seekTo(page, .1);
+  await seekTo(page, .5);
   await expect.poll(() => sceneTime(scene)).toBeGreaterThan(.2);
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(scene).toHaveAttribute("src", /cover-landscape\.mp4$/);
@@ -290,12 +344,14 @@ test("a failed video uses the poster and keeps the intro skippable", async ({ pa
   await intro.getByRole("button", { name: "Skip intro" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-intro", "done");
+  await expectWorkReady(page);
 });
 
 test("reduced motion bypasses the intro", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(introFor(page)).toHaveCount(0);
+  await expectWorkReady(page);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
@@ -320,7 +376,7 @@ test.describe("mobile transition prewarm", () => {
     // Wait through the mobile warm-up window with the cover still pinned.
     await page.waitForTimeout(2400);
     expect(await root.getAttribute("data-test-shader-phase")).toBeNull();
-    await seekTo(page, 1);
+    await seekTo(page, endOfIntro);
     await expect(root).toHaveAttribute("data-test-shader-phase", "done");
   });
 });

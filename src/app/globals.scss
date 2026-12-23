@@ -108,11 +108,40 @@ html.has-custom-cursor :is(
   color: var(--color-canvas);
 }
 
-// Homepage intro covers the shell header until the pin finishes.
+// Keep the archive page untouched. The home tiles enter above the clouds,
+// then scroll in their regular positions with no transforms left behind.
+#selected-work {
+  position: relative;
+  z-index: 2;
+
+  &:focus { outline: none; }
+}
+
 html[data-intro="cover"] .site-header,
 html[data-intro="scene"] .site-header {
-  opacity: 0;
+  opacity: var(--work-nav, 0);
+  transform: translateY(calc(-100% * (1 - var(--work-nav, 0))));
   pointer-events: none;
+}
+
+html[data-intro="scene"] #selected-work .project-grid > li {
+  // Later tiles always start below the tiles above them, including the
+  // asymmetric spans in rows two and three.
+  --delay: 48svh;
+  &:first-child { --delay: 0svh; }
+  &:nth-child(2) { --delay: 16svh; }
+  &:nth-child(3) { --delay: 29svh; }
+  &:nth-child(4) { --delay: 30svh; }
+  &:nth-child(5) { --delay: 32svh; }
+  &:nth-child(6) { --delay: 35svh; }
+  &:nth-child(7) { --delay: 38svh; }
+  &:nth-child(8) { --delay: 44svh; }
+
+  transform: translateY(calc(var(--delay) * var(--work-lag, 0)));
+
+  img {
+    transform: scale(calc(1 + .09 * var(--work-lag, 0)));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

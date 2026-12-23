@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TransitionLink as Link } from "@/components/transitions/TransitionLink";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
+import { flightTime, introDistance } from "./timing";
 import { LogoMask } from "./LogoMask";
 import { getIntroTuneOpen, subscribeIntroTune } from "./introTuneStore";
 import styles from "./IntroExperience.module.scss";
@@ -34,7 +35,7 @@ function smoothstep(edge0: number, edge1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-const SESSION_KEY = "oblast:intro:ribbon:seen:v7";
+const SESSION_KEY = "oblast:intro:work:seen:v8";
 
 type Phase = "cover" | "scene" | "done";
 
@@ -57,13 +58,23 @@ export function IntroExperience() {
   const stageRef = useRef<HTMLDivElement>(null);
   const coverRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>("cover");
-  const applyProgress = useCallback((p: number) => {
+  const applyProgress = useCallback((progress: number) => {
+    const distance = progress * introDistance;
+    const p = flightTime(distance);
+    const arrival = clamp01(distance - (introDistance - 1));
     progressRef.current = p;
     if (videoRef.current) seekScene(videoRef.current, p);
 
     const coverFade = 1 - smoothstep(0.008, 0.084, p);
     const veilFade = 1 - smoothstep(0.12, 0.196, p);
-    const stageFade = 1 - smoothstep(0.927, 1, p);
+    const stageFade = 1 - smoothstep(0.54, 0.945, arrival);
+    const nav = smoothstep(0.84, 0.98, arrival);
+    const lag = 1 - smoothstep(0.12, 0.94, arrival);
+    const root = document.documentElement;
+    // Move the actual links. Natural scrolling carries the grid into position
+    // while the extra offset on the later tiles eases back to zero.
+    root.style.setProperty("--work-lag", String(lag));
+    root.style.setProperty("--work-nav", String(nav));
 
     if (veilRef.current) {
       veilRef.current.style.opacity = String(veilFade);
@@ -74,14 +85,15 @@ export function IntroExperience() {
     }
     if (stageRef.current) {
       stageRef.current.style.opacity = String(stageFade);
+      stageRef.current.style.setProperty("--skip-opacity", String(1 - smoothstep(0.1, 0.4, arrival)));
       stageRef.current.style.setProperty("--skip-ink", p > .07 ? "white" : "#090909");
       stageRef.current.style.setProperty("--skip-halo", p > .07 ? "#122642" : "transparent");
-      stageRef.current.style.pointerEvents = stageFade < 0.05 ? "none" : "auto";
-      stageRef.current.inert = p >= .98;
+      stageRef.current.style.pointerEvents = arrival >= 0.4 ? "none" : "auto";
+      stageRef.current.inert = arrival >= 0.4;
     }
 
     let next: Phase = "cover";
-    if (p >= 0.98) next = "done";
+    if (arrival >= 0.98) next = "done";
     else if (p >= 0.196) next = "scene";
     setPhase((prev) => (prev === next ? prev : next));
   }, []);
@@ -135,17 +147,20 @@ export function IntroExperience() {
     window.addEventListener("resize", onScroll);
     return () => {
       cancelAnimationFrame(raf);
+      document.documentElement.style.removeProperty("--work-lag");
+      document.documentElement.style.removeProperty("--work-nav");
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
   }, [applyProgress, showIntro]);
 
   useEffect(() => {
+    if (sessionSkip === null && !forceIntro) return;
     document.documentElement.dataset.intro = showIntro ? phase : "done";
     if (showIntro && phase === "done" && !forceIntro) {
       try { sessionStorage.setItem(SESSION_KEY, "1"); } catch { /* Best effort. */ }
     }
-  }, [phase, showIntro, forceIntro]);
+  }, [phase, showIntro, forceIntro, sessionSkip]);
 
   useEffect(() => () => { delete document.documentElement.dataset.intro; }, []);
 
@@ -156,12 +171,19 @@ export function IntroExperience() {
     window.dispatchEvent(new CustomEvent("oblast:scroll", { detail: top }));
     window.scrollTo({ top, behavior: "auto" });
     applyProgress(1);
+    document.getElementById("selected-work")?.focus({ preventScroll: true });
   };
 
+  if (sessionSkip === null && !forceIntro) return <div className={styles.pending} aria-hidden="true" />;
   if (!showIntro) return null;
 
   return (
-    <section ref={pinRef} className={styles.pin} aria-label="Intro">
+    <section
+      ref={pinRef}
+      className={styles.pin}
+      aria-label="Intro"
+      style={{ height: `${(1 + introDistance) * 100}svh` }}
+    >
       <div ref={stageRef} className={styles.stage} data-native-cursor>
         {!fallback ? (
           <canvas ref={canvasRef} className={styles.flight} aria-hidden="true" data-testid="intro-flight" />

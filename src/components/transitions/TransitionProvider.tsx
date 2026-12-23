@@ -22,6 +22,16 @@ function allowed() {
   return transitionConfig.enabled && (process.env.NODE_ENV !== "development" || getDebugSettings().enabled) && !connection?.saveData && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+// The homepage can return without its once-per-session intro. Keep a
+// visitor's position relative to the grid, regardless of the pin's height.
+function gridStart(path: string) {
+  if (path !== "/") return 0;
+  const grid = document.getElementById("selected-work");
+  if (!grid) return 0;
+  const header = document.querySelector<HTMLElement>(".site-header");
+  return scrollY + grid.getBoundingClientRect().top - (header?.offsetHeight ?? 0);
+}
+
 function introVisible() {
   const phase = document.documentElement.dataset.intro;
   return phase === "cover" || phase === "scene";
@@ -113,7 +123,9 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
     clearTimeout(idleTimer.current);
     const request: Request = { id: ++counter.current, href: url.pathname + url.search, path: url.pathname, source: location.pathname, pushed: false, resolving: false, timer: 0, visuals: [] };
     active.current = request;
-    if (request.source === "/" || request.source === "/work") archiveScroll.current.set(request.source, scrollY);
+    if (request.source === "/" || request.source === "/work") {
+      archiveScroll.current.set(request.source, Math.max(0, scrollY - gridStart(request.source)));
+    }
     const current = () => active.current?.id === request.id;
     const fallback = () => {
       if (!current()) return;
@@ -164,7 +176,8 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
     }
     if (!request.pushed || request.resolving) return;
     request.resolving = true;
-    const y = archiveScroll.current.get(path) ?? 0;
+    const saved = archiveScroll.current.get(path);
+    const y = saved === undefined ? 0 : saved + gridStart(path);
     window.scrollTo({ top: y, behavior: "instant" });
     window.dispatchEvent(new CustomEvent("oblast:scroll", { detail: y }));
     void waitForPrimaryMedia().then(() => {

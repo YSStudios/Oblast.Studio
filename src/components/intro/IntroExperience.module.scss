@@ -1,9 +1,25 @@
 @use "../../styles/tokens" as *;
 
+// Keep the grid from flashing through before the session check. This
+// element only exists during hydration and never covers a no-JS visit.
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .pending {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-header) + 1);
+    pointer-events: none;
+    background: white;
+    animation: release 0.25s 1.5s forwards;
+  }
+
+  @keyframes release {
+    to { opacity: 0; }
+  }
+}
+
 .pin {
   position: relative;
-  height: 600svh;
-  // Let the fading stage reveal the studio statement immediately underneath.
+  // Let the actual project grid scroll over the last screen of sky.
   margin-bottom: calc(var(--header-height) + env(safe-area-inset-top) - 100svh);
   margin-inline: calc(-1 * var(--edge));
   margin-top: calc(-1 * (var(--header-height) + env(safe-area-inset-top)));
@@ -29,7 +45,7 @@
       background-image: url("/media/flight/tall.webp");
     }
   }
-  z-index: calc(var(--z-header) + 5);
+  z-index: 1;
 }
 
 .flight,
@@ -127,6 +143,7 @@
   top: clamp(1rem, 2.4vw, 1.75rem);
   height: clamp(46px, 9.33vw, 56px);
   z-index: 4;
+  opacity: var(--skip-opacity, 1);
   color: var(--skip-ink, #090909);
   text-shadow: 0 0 10px var(--skip-halo, transparent);
   transition: color .18s, text-shadow .18s;
