@@ -171,9 +171,11 @@ test("the flight shows the ribbon, holograms and molten wordmark before the work
       .toBeCloseTo(width / height, 2);
     // Sample the composite, excluding the top and bottom UI. WebGL clears its
     // drawing buffer after presentation.
-    // Revisit the forming edge after both full frames to verify reverse scroll.
-    for (const screens of [1.05, 1.85, 3.175, 3.93, 4.8, 5.19, 3.93]) {
+    // Revisit the forming edge after the first project rises to verify reverse scroll.
+    for (const screens of [1.05, 1.85, 3.175, 3.93, 4.8, 5.19, 5.57, 3.93]) {
+      const rising = screens === 5.57;
       await seekTo(page, screens);
+      if (rising) await expect(workLinks(page).first()).toBeInViewport();
       await expect(root).toHaveAttribute("data-intro", "scene");
       await expect(intro.getByTestId("intro-logo-mask").locator("..")).toHaveCSS("opacity", "0");
       await expect.poll(async () => {
@@ -189,6 +191,8 @@ test("the flight shows the ribbon, holograms and molten wordmark before the work
         const accents = new Uint32Array(12);
         let yellow = 0, dark = 0, chrome = 0;
         let leftChrome = 0, leftYellow = 0, rightYellow = 0;
+        const outerChrome = [0, 0], outerYellow = [0, 0];
+        let centerChrome = 0;
         for (let i = 0; i < pixels.length; i += 3) {
           const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
           const isYellow = r > 155 && g > 160 && b + 45 < g;
@@ -206,6 +210,15 @@ test("the flight shows the ribbon, holograms and molten wordmark before the work
             if (x >= .7 && isYellow) rightYellow++;
             continue;
           }
+          // The work tiles are below this band. Allow wisps to veil individual
+          // highlights, but require both materials in each outer quarter.
+          if (x < .25 || x >= .75) {
+            const side = x < .25 ? 0 : 1;
+            if (isChrome) outerChrome[side]++;
+            if (isYellow) outerYellow[side]++;
+          } else if (isChrome && Math.abs(i / pixels.length - .5) < .055) {
+            centerChrome++;
+          }
           const bin = Math.floor(x * bands.length);
           if (bin < 2 || bin >= 10) continue;
           if (isYellow) accents[bin]++;
@@ -217,6 +230,7 @@ test("the flight shows the ribbon, holograms and molten wordmark before the work
         const project = screens === 1.85 || screens === 3.175;
         return {
           yellow: yellow > 15,
+          fullSize: !rising || (centerChrome > 15 && Math.min(...outerChrome, ...outerYellow) >= 5),
           body: !project || dark > 300,
           formingFromLeft: !forming || (leftChrome > 8 && leftYellow > 8 &&
             rightYellow < Math.max(12, leftYellow * .08)),
@@ -224,7 +238,7 @@ test("the flight shows the ribbon, holograms and molten wordmark before the work
           intertwined: !finish || bands.filter((count, bin) => count >= 3 && accents[bin] >= 3).length >= 2,
         };
       }, { timeout: 8000, message: `Flight at ${screens} screens in ${width}×${height}` })
-        .toEqual({ yellow: true, body: true, formingFromLeft: true, chrome: true, intertwined: true });
+        .toEqual({ yellow: true, fullSize: true, body: true, formingFromLeft: true, chrome: true, intertwined: true });
     }
 
     await seekTo(page, 5.19);

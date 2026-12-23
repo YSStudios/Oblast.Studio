@@ -123,6 +123,9 @@ const fragmentShader = /* glsl */ `
   uniform sampler3D volume;
   uniform sampler2D sky;
   uniform float time, opacity, wobble;
+  #ifdef FINISH
+    uniform float cloudHeight;
+  #endif
   uniform vec3 lens;
   varying vec3 point, localNormal, incident;
   varying vec3 worldX, worldY, worldZ;
@@ -231,6 +234,12 @@ const fragmentShader = /* glsl */ `
     #endif
     col = mix(col,vec3(.92,.97,1.),rim*.7);
     float alpha=opacity;
+    #ifdef FINISH
+      // The cloud bank stays dense below its leading edge, including
+      // through the widening gaps between the staggered project rows.
+      float height = (incident.y - .065*incident.x) / -incident.z;
+      alpha *= smoothstep(cloudHeight-.16,cloudHeight+.16,height);
+    #endif
     #ifdef CURRENT
       float distanceToEye=length(incident);
       alpha*=smoothstep(.65,1.9,distanceToEye)*(1.-smoothstep(13.8,22.8,distanceToEye));
@@ -267,6 +276,7 @@ export function alloy(
       gather: { value: 0 },
       time: { value: 0 },
       opacity: { value: 1 },
+      ...(final && { cloudHeight: { value: -1 } }),
       wobble: { value: final ? 0.012 : 0.024 },
     },
     defines: {

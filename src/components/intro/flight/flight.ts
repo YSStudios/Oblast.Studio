@@ -144,6 +144,20 @@ export async function createFlight(
     mist.material.depthTest = false;
     return { mesh: panel(map, -100 - z), mist, x, y, z, w, opacity };
   });
+  // The first row of work brings a low bank of cloud with it. Different
+  // distances keep the three layers moving in parallax with the viewer.
+  const foreground = (
+    [
+      [cumulus, -0.27, 8.5, 0, 0.93],
+      [bank, 0.24, 6.8, 0.085, 0.96],
+      [wisp, -0.04, 5, 0.025, 0.69],
+    ] as const
+  ).map(([map, offset, depth, delay, opacity]) => {
+    const mesh = panel(map, 100 - depth);
+    mesh.material.depthTest = false;
+    return { mesh, offset, depth, delay, opacity };
+  });
+  const view = new T.Vector2();
   const metal = (finish: Parameters<typeof alloy>[2]) => alloy(sky, volume, finish, lens);
   const silver = metal("alloy"),
     yellow = metal("citron"),
@@ -299,6 +313,19 @@ export async function createFlight(
       }
     });
 
+    const arrival = T.MathUtils.clamp((p - departure) / (1 - departure), 0, 1);
+    foreground.forEach(({ mesh, offset, depth, delay, opacity }) => {
+      const phase = arrival - delay;
+      mesh.visible = phase > 0.14;
+      if (!mesh.visible) return;
+      camera.getViewSize(depth, view);
+      const u = ramp(0.16, 0.92, phase);
+      const w = Math.max(1.21 * view.y, 0.92 * view.x) * (1 + 0.14 * u);
+      mesh.scale.set(w, (w * 9) / 16, 1);
+      mesh.position.set(offset * view.x + (u - 0.5) * 0.13 * view.y, mix(-0.56, 0.35, u) * view.y, z - depth);
+      mesh.material.opacity = opacity * ramp(0.14, 0.57, phase);
+    });
+
     cards.forEach((mesh, i) => {
       const d = z + (i ? 39 : 19);
       const reveal = 1 - T.MathUtils.clamp((d - 9.45) / 8.35, 0, 1);
@@ -315,13 +342,12 @@ export async function createFlight(
     const pour = T.MathUtils.clamp((p - 0.726) / 0.129, 0, 1.25);
     const front = mix(-6.32, 6.34, pour);
     const settle = ramp(0.736, 0.879, p);
-    mark.visible = p > 0.697;
-    // Lift the mark into the open sky as the first row rises beneath it.
-    const arrival = T.MathUtils.clamp((p - departure) / (1 - departure), 0, 1);
-    // Ease into motion from rest, then follow the centre of the remaining sky.
-    const lift = arrival * (1 - (1 - arrival) ** 8);
-    mark.position.set(0, 0.035 * Math.sin(t * 0.48) - 0.18 * (1 - settle) + 5.31 * lift, -61);
-    mark.scale.setScalar(Math.min(1.31, 0.785 * camera.aspect) * (1 - 0.86 * lift));
+    const cloudHeight = mix(-0.61, 0.61, ramp(0.23, 0.91, arrival));
+    chrome.uniforms.cloudHeight.value = enamel.uniforms.cloudHeight.value = cloudHeight;
+    mark.visible = p > 0.697 && arrival < 0.82;
+    // Keep the sculpture suspended while the projects pass in front of it.
+    mark.position.set(0, 0.035 * Math.sin(t * 0.48) - 0.18 * (1 - settle), -61);
+    mark.scale.setScalar(Math.min(1.31, 0.785 * camera.aspect));
     mark.rotation.set(
       -0.15 * (1 - settle) + 0.046 * Math.cos(0.43 * t) + pointer.y * 0.13,
       -0.245 * (1 - settle) + 0.07 * Math.sin(0.36 * t) + pointer.x * 0.18,
