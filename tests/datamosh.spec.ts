@@ -1,30 +1,32 @@
 import { expect, test, type Page } from "@playwright/test";
+import { projectHref, projectTarget, projectTiles } from "./projects";
 
-const firstTile = (page: Page) => page.locator('[data-cursor="project"]:visible').first();
+const firstTile = (page: Page) => projectTiles(page).first();
 const idle = (page: Page) => expect(page.locator("html")).not.toHaveAttribute("data-datamosh", "active", { timeout: 5000 });
 async function prepare(page: Page) {
   await page.goto("/work");
   await firstTile(page).hover();
   // Intent loads the engine/shaders; first-time module compilation is dev-only.
   await page.waitForTimeout(900);
+  return projectTarget(firstTile(page));
 }
 
 test("archive → project → project resolves, focuses, and pushes exactly once", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.text().startsWith("[Datamosh]")) errors.push(m.text()); });
-  await prepare(page);
+  const project = await prepare(page);
   const initial = await page.evaluate(() => history.length);
   await firstTile(page).click();
   await expect(page.locator("html")).toHaveAttribute("data-datamosh", "active");
-  await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+  await expect(page).toHaveURL(project.href);
   await idle(page);
-  await expect(page.getByRole("heading", { name: "Signal Atlas", exact: true })).toBeFocused();
+  await expect(page.getByRole("heading", { name: project.title, exact: true })).toBeFocused();
   expect(await page.evaluate(() => history.length)).toBe(initial + 1);
   const next = page.locator('a[rel="next"]:visible');
-  const href = await next.getAttribute("href");
+  const href = await projectHref(next);
   await next.click();
-  await expect(page).toHaveURL(new RegExp(`${href}$`));
+  await expect(page).toHaveURL(href);
   await idle(page);
   expect(await page.evaluate(() => history.length)).toBe(initial + 2);
   expect(errors).toEqual([]);
@@ -32,7 +34,7 @@ test("archive → project → project resolves, focuses, and pushes exactly once
 
 test("reduced motion and modified clicks preserve native navigation", async ({ page, context }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await prepare(page);
+  const project = await prepare(page);
   const popup = context.waitForEvent("page");
   await firstTile(page).click({ modifiers: ["ControlOrMeta"] });
   const other = await popup;
@@ -40,12 +42,12 @@ test("reduced motion and modified clicks preserve native navigation", async ({ p
   await other.close();
   await firstTile(page).focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+  await expect(page).toHaveURL(project.href);
   await idle(page);
 });
 
 test("resize, Escape, context loss and rapid clicks release the overlay", async ({ page }) => {
-  await prepare(page);
+  const project = await prepare(page);
   await firstTile(page).click();
   await expect(page.locator("html")).toHaveAttribute("data-datamosh", "active");
   await page.setViewportSize({ width: 1100, height: 800 });
@@ -59,7 +61,7 @@ test("resize, Escape, context loss and rapid clicks release the overlay", async 
   await firstTile(page).hover(); await page.waitForTimeout(300);
   const initial = await page.evaluate(() => history.length);
   await firstTile(page).dblclick({ delay: 20 });
-  await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+  await expect(page).toHaveURL(project.href);
   await idle(page);
   expect(await page.evaluate(() => history.length)).toBe(initial + 1);
   const next = page.locator('a[rel="next"]:visible');
@@ -72,12 +74,13 @@ test("resize, Escape, context loss and rapid clicks release the overlay", async 
 });
 
 test("browser back restores archive scroll", async ({ page }) => {
-  await prepare(page);
-  const tile = page.locator('[data-cursor="project"]:visible').nth(10);
+  await page.goto("/work");
+  const tile = projectTiles(page).last();
+  const project = await projectTarget(tile);
   await tile.scrollIntoViewIfNeeded(); await tile.hover();
   const y = await page.evaluate(() => scrollY);
   await tile.click();
-  await expect(page).toHaveURL(/\/work\/mock-radio-field$/);
+  await expect(page).toHaveURL(project.href);
   await idle(page);
   await page.goBack();
   await expect(page).toHaveURL(/\/work$/);
@@ -92,28 +95,28 @@ test("no WebGL remains usable", async ({ page }) => {
       return original.apply(this, args);
     } as typeof original;
   });
-  await prepare(page);
+  const project = await prepare(page);
   await firstTile(page).click();
-  await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+  await expect(page).toHaveURL(project.href);
   await idle(page);
-  await expect(page.getByRole("heading", { name: "Signal Atlas", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: project.title, exact: true })).toBeVisible();
 });
 
 test("a delayed route cannot hold the overlay past its deadline", async ({ page }) => {
-  await prepare(page);
+  const project = await prepare(page);
   // Warm engine first, then keep navigation data pending beyond the deadline.
-  await page.route("**/work/mock-signal-atlas*", async (route) => {
+  await page.route((url) => url.pathname === project.href, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 2800));
     await route.continue();
   });
   await firstTile(page).click();
   await idle(page);
-  await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/, { timeout: 10000 });
-  await expect(page.getByRole("heading", { name: "Signal Atlas", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(project.href, { timeout: 10000 });
+  await expect(page.getByRole("heading", { name: project.title, exact: true })).toBeVisible();
 });
 
 test("debug menu tunes actual route transitions and persists across pages", async ({ page }) => {
-  await prepare(page);
+  const project = await prepare(page);
   const menu = page.locator('[data-datamosh-debug]');
   await menu.locator('summary').click();
   const trail = menu.getByRole('slider', { name: 'Trail distance' });
@@ -125,7 +128,7 @@ test("debug menu tunes actual route transitions and persists across pages", asyn
   await expect(page.locator('html')).toHaveAttribute('data-datamosh', 'active');
   // The debug panel remains usable over the transition while other clicks are guarded.
   await menu.getByLabel('Datamosh buffer view').selectOption('output');
-  await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+  await expect(page).toHaveURL(project.href);
   await idle(page);
   await expect(trail).toHaveValue('69');
   await menu.getByRole('button', { name: 'Reset', exact: true }).click();
@@ -133,13 +136,15 @@ test("debug menu tunes actual route transitions and persists across pages", asyn
   await expect(menu.getByLabel('Datamosh preset')).toHaveValue('signal');
   await menu.getByLabel('Transitions enabled').uncheck();
   await menu.locator('summary').click();
-  await page.locator('a[rel="next"]:visible').click();
-  await expect(page).toHaveURL(/\/work\/mock-field-notes$/);
+  const next = page.locator('a[rel="next"]:visible');
+  const href = await projectHref(next);
+  await next.click();
+  await expect(page).toHaveURL(href);
   await idle(page);
 });
 
 test("handoff reveals the live DOM through transparent blocks before cleanup", async ({ page }) => {
-  await prepare(page);
+  const project = await prepare(page);
   await firstTile(page).click();
   // The reveal flag precedes the first clear blocks. Sample on animation frames
   // during the dissolve so a fully opaque or already-cleared buffer cannot pass.
@@ -160,7 +165,7 @@ test("handoff reveals the live DOM through transparent blocks before cleanup", a
   expect(pixels.alpha).toBe(true);
   expect(pixels.clear).toBeGreaterThan(0);
   expect(pixels.solid).toBeGreaterThan(0);
-  const heading = page.getByRole('heading', { name: 'Signal Atlas', exact: true });
+  const heading = page.getByRole('heading', { name: project.title, exact: true });
   const before = await heading.boundingBox();
   const scroll = await page.evaluate(() => scrollY);
   await idle(page);

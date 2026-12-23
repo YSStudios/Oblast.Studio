@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { projectTarget, projectTiles } from "./projects";
 import { chooseTransitionPerformance, transitionSize, TransitionFrameBudget } from "../src/components/transitions/performance";
 
 test("mobile surfaces stay bounded, including low-memory phones and tablets", () => {
@@ -57,12 +58,14 @@ test.describe("mobile GPU budget", () => {
     await page.goto("/work");
     // Idle prewarm also works without hover on touch devices.
     await page.waitForTimeout(2200);
-    await page.locator('[data-cursor="project"]:visible').first().tap();
+    const tile = projectTiles(page).first();
+    const project = await projectTarget(tile);
+    await tile.tap();
     await expect(page.locator("html")).toHaveAttribute("data-datamosh", "active");
     const canvas = page.locator('[data-active="true"] canvas');
     await expect(canvas).toHaveAttribute("data-datamosh-fps", "30");
     expect(await canvas.evaluate((el) => (el as HTMLCanvasElement).width)).toBeLessThanOrEqual(156);
-    await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+    await expect(page).toHaveURL(project.href);
     await expect(page.locator("html")).not.toHaveAttribute("data-datamosh", "active");
     const stats = await page.evaluate(() => (window as typeof window & { datamoshStats: { draws: number; linksDuringEffect: number; started: number; ended: number; captures: number[][] } }).datamoshStats);
     expect(stats.linksDuringEffect).toBe(0);
@@ -77,7 +80,7 @@ test.describe("mobile GPU budget", () => {
     expect(stats.draws).toBeLessThanOrEqual(Math.ceil(seconds * 30) * 2 + 8);
     await page.waitForTimeout(150);
     expect(await page.evaluate(() => (window as typeof window & { datamoshStats: { draws: number } }).datamoshStats.draws)).toBe(stats.draws);
-    await expect(page.getByRole("heading", { name: "Signal Atlas", exact: true })).toBeFocused();
+    await expect(page.getByRole("heading", { name: project.title, exact: true })).toBeFocused();
   });
 });
 
@@ -113,13 +116,15 @@ test.describe("mobile overload recovery", () => {
     await menu.locator("summary").click();
     await menu.getByRole("slider", { name: "Duration", exact: true }).press("End");
     await menu.locator("summary").click();
-    await page.locator('[data-cursor="project"]:visible').first().tap();
-    await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+    const tile = projectTiles(page).first();
+    const project = await projectTarget(tile);
+    await tile.tap();
+    await expect(page).toHaveURL(project.href);
     await expect(page.locator("html")).not.toHaveAttribute("data-datamosh", "active", { timeout: 5000 });
     const steps = await page.evaluate(() => (window as typeof window & { datamoshQualitySteps: string[] }).datamoshQualitySteps);
     expect(steps).toContain("reduced");
     expect(steps).toContain("dissolve");
     expect(errors).toEqual([]);
-    await expect(page.getByRole("heading", { name: "Signal Atlas", exact: true })).toBeFocused();
+    await expect(page.getByRole("heading", { name: project.title, exact: true })).toBeFocused();
   });
 });

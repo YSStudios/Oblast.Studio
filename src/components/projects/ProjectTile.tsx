@@ -2,6 +2,7 @@ import Image from "next/image";
 import { TransitionLink as Link } from "@/components/transitions/TransitionLink";
 import type { CSSProperties } from "react";
 import type { Project } from "@/lib/content-schema";
+import { ProjectPreview } from "./ProjectPreview";
 import styles from "./ProjectTile.module.scss";
 
 // Approximate rendered width per breakpoint so Next Image picks the right source.
@@ -55,17 +56,19 @@ export function ProjectTile({
           alt=""
           fill
           sizes={sizesFor(spans)}
-          priority={priority}
+          loading={priority ? "eager" : "lazy"}
           className={styles.media}
           style={{ objectPosition: thumbnail.objectPosition }}
         />
+        {project.hero.kind === "video" && <ProjectPreview src={project.hero.src} />}
         {/* Always in the DOM (it is the link's accessible name). Shown on touch
             and keyboard focus; mouse users get the metadata cursor instead.
             Hover is never required to identify a project. */}
         <span className={`${styles.caption} ui`}>
           <span className={styles.title}>{project.title}</span>{" "}
           <span className={styles.meta}>
-            {project.category} · {project.year}
+            {project.category}
+            {project.year && ` · ${project.year}`}
           </span>
           <span className={styles.num} aria-hidden="true">
             {number}

@@ -35,7 +35,7 @@ function smoothstep(edge0: number, edge1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-const SESSION_KEY = "oblast:intro:cloud-exit:seen:v9";
+const SESSION_KEY = "oblast:intro:portfolio:seen:v10";
 
 type Phase = "cover" | "scene" | "done";
 

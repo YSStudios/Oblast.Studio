@@ -4,20 +4,31 @@ import styles from "../info.module.scss";
 
 export const metadata: Metadata = {
   title: "About",
-  description: "Oblast's approach, people and capabilities.",
+  description: "Meet Sina Hassan and Kirill Ginko, the two people behind Oblast.",
   alternates: { canonical: "/about" },
 };
 
-// PLACEHOLDER — all copy on this page awaits approved studio text.
-const capabilities = [
-  { group: "Design", items: ["Art direction", "Identity systems", "Interface design", "Motion"] },
-  { group: "Technology", items: ["Web development", "WebGL / realtime", "Creative tooling", "Prototyping"] },
-  { group: "Experiences", items: ["Interactive installations", "Campaign sites", "Product launches"] },
+const people = [
+  {
+    name: "Sina Hassan",
+    role: "Development & interaction design",
+    profile: "https://sina.software/",
+    link: "sina.software",
+    bio: "Sina builds accessible websites, interactive 3D worlds and music software. His work ranges from a national map of library grants to a game where a single shot can reshape a planet.",
+  },
+  {
+    name: "Kirill Ginko",
+    role: "Digital design & creative development",
+    profile: "https://www.kirill.agency/",
+    link: "kirill.agency",
+    bio: "Kirill works with typography, motion and creative code. His visual experiments turn familiar forms, from clock faces to letterforms, into moving images.",
+  },
 ];
 
-const people = [
-  { name: "Founder name", role: "Co-founder — placeholder" },
-  { name: "Founder name", role: "Co-founder — placeholder" },
+const capabilities = [
+  { group: "Design", items: ["Art direction", "Visual identity", "Interface design", "Typography"] },
+  { group: "Development", items: ["Websites", "Design systems", "Accessibility", "Creative tools"] },
+  { group: "Interaction", items: ["Motion graphics", "Generative art", "Real-time 3D", "Sound design"] },
 ];
 
 export default function AboutPage() {
@@ -25,10 +36,28 @@ export default function AboutPage() {
     <>
       <PageIntro eyebrow="Studio" title="About">
         <p>
-          Oblast is an independent two-person studio for design, technology and digital
-          experiences. Placeholder — replace with the studio&apos;s approach in your own words.
+          We’re Sina Hassan and Kirill Ginko. Together we run Oblast, a design and development studio working
+          between Baltimore and New York.
         </p>
       </PageIntro>
+
+      <section className={styles.section} aria-labelledby="people">
+        <h2 id="people" className="ui-muted">
+          People
+        </h2>
+        <ul className={styles.people}>
+          {people.map((person) => (
+            <li key={person.name}>
+              <h3 className="h2">{person.name}</h3>
+              <p className="ui-muted">{person.role}</p>
+              <p>{person.bio}</p>
+              <a className="ui" href={person.profile} target="_blank" rel="noopener noreferrer">
+                {person.link} <span aria-hidden="true">↗</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <section className={styles.section} aria-labelledby="capabilities">
         <h2 id="capabilities" className="ui-muted">
@@ -46,20 +75,6 @@ export default function AboutPage() {
             </div>
           ))}
         </div>
-      </section>
-
-      <section className={styles.section} aria-labelledby="people">
-        <h2 id="people" className="ui-muted">
-          People
-        </h2>
-        <ul className={styles.columns}>
-          {people.map((p, i) => (
-            <li key={i}>
-              <p className="h2">{p.name}</p>
-              <p className="ui-muted">{p.role}</p>
-            </li>
-          ))}
-        </ul>
       </section>
     </>
   );

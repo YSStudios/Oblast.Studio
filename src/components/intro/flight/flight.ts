@@ -29,7 +29,7 @@ async function loadFlight() {
     field.needsUpdate = true;
     return field;
   };
-  const [sigil, logo, volume, reflectedMark, sky, bank, cumulus, wisp, display, phones] = await Promise.all([
+  const [sigil, logo, volume, reflectedMark, sky, bank, cumulus, wisp, perlin, coral] = await Promise.all([
     gltf.loadAsync(root + "sigil.glb"),
     gltf.loadAsync(root + "fused.glb"),
     reflectionMap("field.bin"),
@@ -38,10 +38,10 @@ async function loadFlight() {
     texture(root + "bank.webp"),
     texture(root + "cumulus.webp"),
     texture(root + "wisp.webp"),
-    texture("/media/projects/ls-graphics/mockup-02.webp"),
-    texture("/media/projects/ls-graphics/mockup-03.webp"),
+    texture(root + "perlin.webp"),
+    texture(root + "coral.webp"),
   ]);
-  return { sigil, logo, volume, reflectedMark, sky, bank, cumulus, wisp, display, phones };
+  return { sigil, logo, volume, reflectedMark, sky, bank, cumulus, wisp, perlin, coral };
 }
 
 // Progress, camera Z, horizontal and vertical drift. Slow down alongside
@@ -86,7 +86,7 @@ export async function createFlight(
   signal: AbortSignal,
   fallback: () => void,
 ) {
-  const { sigil, logo, volume, reflectedMark, sky, bank, cumulus, wisp, display, phones } =
+  const { sigil, logo, volume, reflectedMark, sky, bank, cumulus, wisp, perlin, coral } =
     await loadFlight();
   if (signal.aborted) return;
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -103,7 +103,7 @@ export async function createFlight(
     return mesh;
   }
   const skyPlane = panel(sky, -200);
-  const cards = [display, phones].map((map, i) => {
+  const cards = [perlin, coral].map((map, i) => {
     map.anisotropy = 4;
     const mesh = new T.Mesh(new T.BufferGeometry(), hologram(map, i ? 1 : -1));
     mesh.renderOrder = i ? -39 : -19;
@@ -429,7 +429,7 @@ export async function createFlight(
         m.material.dispose();
       }
     });
-    [volume, reflectedMark, sky, bank, cumulus, wisp, display, phones].forEach((t) => t.dispose());
+    [volume, reflectedMark, sky, bank, cumulus, wisp, perlin, coral].forEach((t) => t.dispose());
     renderer.dispose();
   }
   const observer = new ResizeObserver(resize);

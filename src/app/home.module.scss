@@ -15,8 +15,16 @@
   }
 }
 
-.more {
+.links {
   grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+
+  @media (max-width: $bp-mobile) { grid-column: 1; }
+}
+
+.more {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -26,7 +34,4 @@
     text-decoration: underline;
   }
 
-  @media (max-width: $bp-mobile) {
-    grid-column: 1;
-  }
 }

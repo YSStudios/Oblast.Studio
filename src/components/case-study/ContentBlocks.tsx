@@ -10,6 +10,8 @@ function MediaFigure({ media, sizes }: { media: Media; sizes: string }) {
           <video
             src={media.src}
             poster={media.poster}
+            controls
+            data-native-cursor
             muted
             loop
             playsInline

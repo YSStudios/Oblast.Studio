@@ -2,7 +2,7 @@
 # Open a fresh session for the local production intro.
 set -e
 cd "${0:A:h}"
-base=http://127.0.0.1:3008
+base=http://127.0.0.1:3009
 if curl -fsI "$base/media/flight/fused.glb" >/dev/null; then
   open "$base/?intro"
   exit
@@ -26,4 +26,4 @@ fi
   done
 ) &
 print "Leave this window open while presenting. Press Control-C to stop."
-exec pnpm start -H 127.0.0.1 -p 3008
+exec pnpm start -H 127.0.0.1 -p 3009

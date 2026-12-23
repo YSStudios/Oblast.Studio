@@ -13,7 +13,7 @@ export default function ContactPage() {
   return (
     <>
       <PageIntro eyebrow="Inquiries" title="Contact">
-        <p>New projects, collaborations and studio visits.</p>
+        <p>Tell us about your project, who it’s for and when you’d like to start.</p>
       </PageIntro>
       <section className={styles.section} aria-labelledby="channels">
         <h2 id="channels" className="ui-muted">
@@ -26,7 +26,7 @@ export default function ContactPage() {
           </a>
           {site.clock.enabled && (
             <p className="ui-muted" style={{ marginTop: "var(--space-4)" }}>
-              Studio time zone: {site.clock.label}
+              {site.clock.label} · Eastern time
             </p>
           )}
         </div>

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createRequire } from "node:module";
+import { projectHref } from "./projects";
 
 const projectRequire = createRequire(`${process.cwd()}/package.json`);
 const sharp = createRequire(projectRequire.resolve("next/package.json"))("sharp");
@@ -189,7 +190,7 @@ test("the flight shows the ribbon, holograms and molten wordmark before the work
         const finish = screens >= 4.8;
         const bands = new Uint32Array(12);
         const accents = new Uint32Array(12);
-        let yellow = 0, dark = 0, chrome = 0;
+        let yellow = 0, detail = 0, chrome = 0;
         let leftChrome = 0, leftYellow = 0, rightYellow = 0;
         const outerChrome = [0, 0], outerYellow = [0, 0];
         let centerChrome = 0;
@@ -197,7 +198,8 @@ test("the flight shows the ribbon, holograms and molten wordmark before the work
           const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
           const isYellow = r > 155 && g > 160 && b + 45 < g;
           if (isYellow) yellow++;
-          if (r < 95 && g < 105 && b < 125) dark++;
+          // Local contrast survives changes in the project photos’ palettes.
+          if (i >= row && Math.abs(g - pixels[i - row]) > 24) detail++;
           // Check a band across the middle of the image. Require distributed
           // chrome reflections and yellow through the same parts of the mark.
           if ((!forming && !finish) || Math.abs(i / pixels.length - .5) > .12) continue;
@@ -231,7 +233,7 @@ test("the flight shows the ribbon, holograms and molten wordmark before the work
         return {
           yellow: yellow > 15,
           fullSize: !rising || (centerChrome > 15 && Math.min(...outerChrome, ...outerYellow) >= 5),
-          body: !project || dark > 300,
+          body: !project || detail > 150,
           formingFromLeft: !forming || (leftChrome > 8 && leftYellow > 8 &&
             rightYellow < Math.max(12, leftYellow * .08)),
           chrome: !finish || (chrome > 20 && bands.filter((count) => count >= 3).length >= 5),
@@ -319,8 +321,10 @@ test("returning via the header restores the work grid without the intro distance
   await page.goto("/?intro");
   await introFor(page).getByRole("button", { name: "Skip intro" }).click();
   await expectWorkReady(page);
-  await workLinks(page).first().click();
-  await expect(page).toHaveURL(/\/work\/mock-signal-atlas$/);
+  const tile = workLinks(page).first();
+  const href = await projectHref(tile);
+  await tile.click();
+  await expect(page).toHaveURL(href);
   await expect(page.locator("html")).not.toHaveAttribute("data-datamosh", "active");
   await expect(page.locator(".site-header")).toHaveCSS("opacity", "1");
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "OBLAST.STUDIO" }).click();

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import styles from "@/components/case-study/CaseStudy.module.scss";
 import { CaseHero } from "@/components/case-study/CaseHero";
 import { ContentBlocks } from "@/components/case-study/ContentBlocks";
 import { ProjectMetadata } from "@/components/case-study/ProjectMetadata";
@@ -54,9 +55,11 @@ export default async function ProjectPage({ params }: PageProps<"/work/[slug]">)
 
   return (
     <article>
-      <CaseHero project={project} number={getProjectNumber(project)} />
-      <ProjectMetadata project={project} />
-      <ContentBlocks blocks={project.blocks} />
+      <div className={styles.overview}>
+        <CaseHero project={project} number={getProjectNumber(project)} />
+        <ProjectMetadata project={project} />
+      </div>
+      {project.blocks.length > 0 && <ContentBlocks blocks={project.blocks} />}
       <ProjectPagination previous={previous} next={next} />
     </article>
   );

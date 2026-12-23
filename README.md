@@ -1,7 +1,7 @@
 # OBLAST.STUDIO
 
 Website for Oblast — an independent studio for design, technology and digital experiences.
-Built from `OBLAST-WEBSITE-SPEC.md` (v1), one phase at a time.
+For the version 10 walkthrough, media sources and release checklist, see [PORTFOLIO.md](PORTFOLIO.md).
 
 **Stack:** Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · SCSS modules · Zod · pnpm · Vercel
 
@@ -20,17 +20,18 @@ src/
   app/                    routes: /, /work, /work/[slug], /about, /contact, sitemap, robots
   components/
     shell/                SiteHeader (segmented nav), LocalClock, SiteFooter, PageIntro
-    hero/                 Hero, HeroPoster (static fallback; WebGL cube arrives in Phase 1)
+    intro/                SVG cover, cloud flight, holographic projects and wordmark
+    hero/                 Video cube prototype (outside the current homepage)
     projects/             ProjectGrid, ProjectTile (6/3/2/1-column modular grid)
     case-study/           CaseHero, ProjectMetadata, ContentBlocks, ProjectPagination
-  content/projects/       typed project entries (currently MOCK)
+  content/projects/       curated layout, portfolio entries and studio studies
   lib/                    site config, Zod content schema, project loaders + validation
   styles/                 tokens, typography, grid
 ```
 
 ## Content
 
-Projects live in `src/content/projects/index.ts` and are validated at build time by
+The edit and responsive spans live in `src/content/projects/index.ts`. The first sixteen slots are on the homepage. The archive uses the entire list. Edit the entries in `kirill.ts`, `sina.ts` and `studio.ts` beside it. They are validated at build time by
 `src/lib/projects.ts` (Zod schema + unique slugs/orders + alt text + spans within column
 counts). A bad entry fails the build.
 
@@ -38,7 +39,7 @@ Grid spans are set per breakpoint (`desktop` 6 cols, `tablet` 3, `mobile` 2; nar
 always 1). Rows are half a column wide, so `{ x: 1, y: 2 }` is square. Order is source
 order — no `dense` packing — so choose spans that tile cleanly.
 
-## Video cube
+## Video cube prototype
 
 `src/components/hero/HeroCube.tsx` is the entry point. It always renders the static
 poster first, then lazy-loads the WebGL canvas and fades it in only once a textured
@@ -64,13 +65,11 @@ ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -t 8 -pix_fmt yuv420p -c:v lib
 
 ## Before launch
 
-Everything marked **PLACEHOLDER** or **MOCK** must be replaced:
+The public routes use the version 10 selection. The old mock assets are retained for the development lab.
 
-- [ ] `src/lib/site.ts` — studio copy, contact email, clock timezone (currently UTC), then set `preLaunch: false`
-- [ ] `src/content/projects/` — real projects, media, credits (all mocks have `placeholder: true`)
-- [ ] `src/app/about/page.tsx` — approach, people, capabilities
-- [ ] `src/components/hero/HeroPoster.tsx` — real still of the production cube
-- [ ] `src/lib/cube-config.ts` — `heroVideoSrc` (6–12s seamless silent loop, square crop, ≤2MB) and tuned material values
+- [ ] Confirm the studio email and time zone in `src/lib/site.ts` before turning off preLaunch.
+- [ ] Review the selection and sources in [PORTFOLIO.md](PORTFOLIO.md) before release.
+- [ ] Approve the draft bios and capabilities on About.
 
 While `preLaunch` is true the whole site is `noindex` and `robots.txt` disallows crawling.
 Mock project pages are always `noindex` and excluded from the sitemap.

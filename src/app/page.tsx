@@ -11,7 +11,9 @@ export default function Home() {
   return (
     <>
       <IntroExperience />
-      <h1 className="visually-hidden">{site.shortName} — {site.descriptor}</h1>
+      <h1 className="visually-hidden">
+        {site.shortName} — {site.descriptor}
+      </h1>
       <ProjectGrid
         id="selected-work"
         label="Selected work"
@@ -22,14 +24,18 @@ export default function Home() {
         <h2 id="studio-title" className="ui-muted">
           Studio
         </h2>
-        {/* PLACEHOLDER copy — replace with the approved studio statement. */}
         <p className="h2">
-          Oblast is an independent studio working across design, technology and interactive
-          media — building websites, tools and experiences with care for craft and performance.
+          We’re Oblast, a two-person studio in Baltimore and New York. We design identities, build websites
+          and make instruments you can play.
         </p>
-        <Link href="/about" className={`${styles.more} ui`}>
-          About the studio →
-        </Link>
+        <div className={styles.links}>
+          <Link href="/work" className={`${styles.more} ui`}>
+            All projects →
+          </Link>
+          <Link href="/about" className={`${styles.more} ui`}>
+            About the studio →
+          </Link>
+        </div>
       </section>
     </>
   );

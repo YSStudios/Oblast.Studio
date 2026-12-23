@@ -93,7 +93,8 @@ export function ProjectCursor() {
     let last = performance.now();
 
     let tileEl: HTMLElement | null = null; // element under the pointer
-    let shown: Meta | null = null; // what the label stack currently shows
+    let shown: Meta | null = null;
+    let labelWidth = 0; // what the label stack currently shows
     let sequence = 0;
     let exiting: Promise<void> | null = null;
     const animations = new Map<Field, Animation>();
@@ -116,10 +117,11 @@ export function ProjectCursor() {
       const widths: Record<Field, number> = {
         title: widthOf("title"),
         category: col,
-        year: widthOf("year"),
+        year: m.year ? widthOf("year") : 0,
         number: Math.max(26, (textRefs.current.number?.offsetWidth ?? 0) + 12),
         discipline: m.discipline ? col : 0,
       };
+      labelWidth = widths.title + col + widths.year + widths.number;
       for (const f of FIELDS) {
         const c = cellRefs.current[f];
         if (c) c.style.width = `${widths[f]}px`;
@@ -275,6 +277,14 @@ export function ProjectCursor() {
       const k = reduced ? 1 : 1 - Math.exp(-dt * 14);
       pos.x += (target.x - pos.x) * k;
       pos.y += (target.y - pos.y) * k;
+      // Keep long titles readable when the hovered tile touches the right edge.
+      if (shown) {
+        const left = pos.x + 26 + labelWidth > innerWidth && pos.x >= labelWidth + 26;
+        const dx = left ? -labelWidth - 52 : Math.min(0, innerWidth - pos.x - labelWidth - 30);
+        const dy = Math.min(0, innerHeight - pos.y - 44);
+        const placement = `translate(${dx}px, ${dy}px)`;
+        if (labels.style.transform !== placement) labels.style.transform = placement;
+      }
       root.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
 
       raf = requestAnimationFrame(tick);

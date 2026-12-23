@@ -5,14 +5,12 @@ export const site = {
   name: "OBLAST.STUDIO",
   shortName: "Oblast",
   url: "https://oblast.studio",
-  // PLACEHOLDER copy — replace with approved studio line.
-  descriptor: "Independent studio for design, technology and digital experiences.",
+  descriptor: "An independent studio for digital design, creative development and motion.",
   email: "hello@oblast.studio", // PLACEHOLDER — confirm contact destination
   clock: {
-    // PLACEHOLDER — set to the studio's real IANA timezone. Never infer visitor location.
     enabled: true,
-    timeZone: "UTC",
-    label: "UTC",
+    timeZone: "America/New_York",
+    label: "Baltimore / New York",
   },
   // While true, every page is noindex and robots.txt disallows crawling.
   // Flip to false only once mock projects are replaced with approved content.

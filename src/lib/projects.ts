@@ -33,6 +33,7 @@ function load(): Project[] {
       if (b.type === "split") informative.push(b.left, b.right);
     }
     for (const m of informative) {
+      if (m.kind === "video" && !m.poster) errors.push(`${p.slug}: missing video poster for ${m.src}`);
       if (!m.alt.trim()) errors.push(`${p.slug}: missing alt text for ${m.src}`);
     }
   }

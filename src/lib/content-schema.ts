@@ -40,7 +40,10 @@ export const projectSchema = z.object({
   title: nonEmpty,
   category: nonEmpty,
   disciplines: z.array(nonEmpty).min(1),
-  year: z.number().int().min(2000).max(2100),
+  year: z.number().int().min(2000).max(2100).optional(),
+  author: nonEmpty,
+  audio: z.object({ src: nonEmpty, label: nonEmpty }).optional(),
+  source: z.url({ protocol: /^https$/ }).optional(),
   order: z.number().int().nonnegative(),
   featured: z.boolean(),
   // Clearly marks mock entries for layout testing — must be gone before launch.
@@ -66,3 +69,6 @@ export type Media = z.infer<typeof mediaSchema>;
 export type ContentBlock = z.infer<typeof contentBlockSchema>;
 export type Project = z.infer<typeof projectSchema>;
 export type ProjectInput = z.input<typeof projectSchema>;
+
+// Layout and bylines belong to the edit, separately from the case study copy.
+export type PortfolioEntry = Omit<ProjectInput, "order" | "spans" | "featured" | "placeholder" | "author">;
