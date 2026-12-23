@@ -2,7 +2,9 @@
 
 .pin {
   position: relative;
-  height: 420vh;
+  height: 600svh;
+  // Let the fading stage reveal the studio statement immediately underneath.
+  margin-bottom: calc(var(--header-height) + env(safe-area-inset-top) - 100svh);
   margin-inline: calc(-1 * var(--edge));
   margin-top: calc(-1 * (var(--header-height) + env(safe-area-inset-top)));
   width: calc(100% + 2 * var(--edge));
@@ -20,9 +22,17 @@
   @media (orientation: portrait) {
     background-image: url("/media/intro/cover-portrait.jpg");
   }
+  // Start with the same view the first WebGL frame will reveal.
+  &:has(.flight) {
+    background-image: url("/media/flight/wide.webp");
+    @media (orientation: portrait) {
+      background-image: url("/media/flight/tall.webp");
+    }
+  }
   z-index: calc(var(--z-header) + 5);
 }
 
+.flight,
 .video {
   position: absolute;
   inset: 0;
@@ -56,7 +66,7 @@
   inset: 0;
   z-index: 3;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   padding: clamp(1rem, 2.4vw, 1.75rem) clamp(1rem, 2.5vw, 2rem)
     clamp(1.25rem, 3vw, 2rem);
   pointer-events: none;
@@ -82,24 +92,47 @@
   height: auto;
 }
 
+.flight {
+  opacity: 0;
+  transition: opacity .35s ease;
+  &[data-ready] { opacity: 1; }
+}
+
+.cue, .skip {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.cue {
+  flex-direction: column;
+  align-self: end;
+  justify-self: center;
+
+  svg { animation: beckon 2.6s ease-in-out infinite; }
+}
+
+@keyframes beckon {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(5px); }
+}
+
 .skip {
-  // Text-free intro: Skip stays the first stop for keyboard and screen-reader
-  // users but is only drawn while it has keyboard focus.
-  pointer-events: auto;
   position: absolute;
   right: clamp(1rem, 2.5vw, 2rem);
-  bottom: clamp(4rem, 10vh, 6rem);
+  top: clamp(1rem, 2.4vw, 1.75rem);
+  height: clamp(46px, 9.33vw, 56px);
   z-index: 4;
-  font-size: 0.6875rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  min-height: 44px;
-  padding: 0 0.25rem;
-  clip-path: inset(50%);
+  color: var(--skip-ink, #090909);
+  text-shadow: 0 0 10px var(--skip-halo, transparent);
+  transition: color .18s, text-shadow .18s;
 
-  &:focus-visible {
-    clip-path: none;
-  }
+  svg { transition: transform .25s; }
+  &:hover svg { transform: translateX(3px); }
 }
 
 @media (max-width: $bp-mobile) {

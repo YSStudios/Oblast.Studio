@@ -64,7 +64,7 @@ function subdivide() {
 }
 
 const RADIUS = 56;
-const MAX_SHIFT = 14;
+const MAX_SHIFT = 8;
 
 export function createCutoutMorph() {
   const segments = subdivide();

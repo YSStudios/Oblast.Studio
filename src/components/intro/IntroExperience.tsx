@@ -34,7 +34,7 @@ function smoothstep(edge0: number, edge1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-const SESSION_KEY = "oblast:intro:fluid-contour:seen:v2";
+const SESSION_KEY = "oblast:intro:ribbon:seen:v7";
 
 type Phase = "cover" | "scene" | "done";
 
@@ -48,37 +48,41 @@ export function IntroExperience() {
   const showIntro = !reduced && (forceIntro || sessionSkip === false);
   const portrait = useSyncExternalStore(subscribeOrientation, () => window.matchMedia(PORTRAIT).matches, () => false);
   const scene = portrait ? "/media/intro/cover-portrait" : "/media/intro/cover-landscape";
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [fallback, setFallback] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const pinRef = useRef<HTMLElement>(null);
   const progressRef = useRef(0);
   const veilRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const skipRef = useRef<HTMLButtonElement>(null);
+  const coverRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>("cover");
   const applyProgress = useCallback((p: number) => {
     progressRef.current = p;
     if (videoRef.current) seekScene(videoRef.current, p);
 
-    const coverFade = 1 - smoothstep(0.04, 0.26, p);
-    const veilFade = 1 - smoothstep(0.3, 0.46, p);
-    const stageFade = 1 - smoothstep(0.86, 1, p);
+    const coverFade = 1 - smoothstep(0.008, 0.084, p);
+    const veilFade = 1 - smoothstep(0.12, 0.196, p);
+    const stageFade = 1 - smoothstep(0.927, 1, p);
 
     if (veilRef.current) {
       veilRef.current.style.opacity = String(veilFade);
     }
-    if (skipRef.current) {
-      skipRef.current.style.opacity = String(coverFade);
-      skipRef.current.inert = coverFade < 0.05;
+    if (coverRef.current) {
+      coverRef.current.style.opacity = String(coverFade);
+      coverRef.current.inert = coverFade < 0.05;
     }
     if (stageRef.current) {
       stageRef.current.style.opacity = String(stageFade);
+      stageRef.current.style.setProperty("--skip-ink", p > .07 ? "white" : "#090909");
+      stageRef.current.style.setProperty("--skip-halo", p > .07 ? "#122642" : "transparent");
       stageRef.current.style.pointerEvents = stageFade < 0.05 ? "none" : "auto";
       stageRef.current.inert = p >= .98;
     }
 
     let next: Phase = "cover";
     if (p >= 0.98) next = "done";
-    else if (p >= 0.32) next = "scene";
+    else if (p >= 0.196) next = "scene";
     setPhase((prev) => (prev === next ? prev : next));
   }, []);
 
@@ -93,6 +97,21 @@ export function IntroExperience() {
   /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!showIntro || fallback || !canvas) return;
+    const controller = new AbortController();
+    const fail = () => {
+      if (!controller.signal.aborted) setFallback(true);
+    };
+    import("./flight/flight")
+      .then(({ createFlight }) => {
+        if (!controller.signal.aborted) return createFlight(canvas, progressRef, controller.signal, fail);
+      })
+      .catch(fail);
+    return () => controller.abort();
+  }, [showIntro, fallback]);
+
+  useEffect(() => {
     if (!showIntro) return;
 
     let raf = 0;
@@ -100,7 +119,7 @@ export function IntroExperience() {
       const el = pinRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      const total = el.offsetHeight - window.innerHeight;
+      const total = el.offsetHeight - (stageRef.current?.offsetHeight ?? window.innerHeight);
       const scrolled = -rect.top;
       const p = total > 0 ? clamp01(scrolled / total) : 0;
       applyProgress(p);
@@ -133,7 +152,7 @@ export function IntroExperience() {
   const skipToSite = () => {
     const el = pinRef.current;
     if (!el) return;
-    const top = el.offsetTop + el.offsetHeight - window.innerHeight;
+    const top = el.offsetTop + el.offsetHeight - (stageRef.current?.offsetHeight ?? window.innerHeight);
     window.dispatchEvent(new CustomEvent("oblast:scroll", { detail: top }));
     window.scrollTo({ top, behavior: "auto" });
     applyProgress(1);
@@ -144,25 +163,29 @@ export function IntroExperience() {
   return (
     <section ref={pinRef} className={styles.pin} aria-label="Intro">
       <div ref={stageRef} className={styles.stage} data-native-cursor>
-        <video
-          key={scene}
-          ref={videoRef}
-          className={styles.video}
-          src={`${scene}.mp4`}
-          poster={`${scene}.jpg`}
-          preload="auto"
-          muted
-          playsInline
-          aria-hidden="true"
-          data-testid="intro-scene"
-          onLoadedMetadata={(event) => seekScene(event.currentTarget, progressRef.current)}
-          onError={(event) => { event.currentTarget.hidden = true; }}
-        />
+        {!fallback ? (
+          <canvas ref={canvasRef} className={styles.flight} aria-hidden="true" data-testid="intro-flight" />
+        ) : (
+          <video
+            key={scene}
+            ref={videoRef}
+            className={styles.video}
+            src={`${scene}.mp4`}
+            poster={`${scene}.jpg`}
+            preload="auto"
+            muted
+            playsInline
+            aria-hidden="true"
+            data-testid="intro-scene"
+            onLoadedMetadata={(event) => seekScene(event.currentTarget, progressRef.current)}
+            onError={(event) => { event.currentTarget.hidden = true; }}
+          />
+        )}
         <div ref={veilRef} className={styles.veilWrap} aria-hidden="true">
           <LogoMask stageRef={stageRef} progressRef={progressRef} />
         </div>
 
-        <div className={styles.cover}>
+        <div ref={coverRef} className={styles.cover}>
           <div className={styles.coverTop}>
             <Link href="/" className={styles.brandLink} aria-label="OBLAST home">
               {/* eslint-disable-next-line @next/next/no-img-element -- static brand mark; avoid Image hydration quirks */}
@@ -177,11 +200,19 @@ export function IntroExperience() {
             </Link>
           </div>
 
-          <div aria-hidden="true" />
+          <div className={styles.cue} aria-hidden="true">
+            Scroll
+            <svg width="14" height="24" viewBox="0 0 14 24" fill="none">
+              <path d="M7 1v21m-6-6 6 6 6-6" stroke="currentColor" />
+            </svg>
+          </div>
         </div>
 
-        <button ref={skipRef} type="button" className={styles.skip} onClick={skipToSite}>
+        <button type="button" className={styles.skip} onClick={skipToSite}>
           Skip intro
+          <svg width="16" height="14" viewBox="0 0 16 14" fill="none" aria-hidden="true">
+            <path stroke="currentColor" d="M0 7h12m-5-5 5 5-5 5m8-11v12" />
+          </svg>
         </button>
       </div>
     </section>

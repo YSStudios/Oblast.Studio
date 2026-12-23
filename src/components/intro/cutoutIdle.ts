@@ -42,7 +42,7 @@ export function cutoutIdle(timeMs: number, progress: number): CutoutIdle {
 export function cutoutTransform({ x, y, scale }: CutoutIdle, progress: number) {
   const { x: cx, y: cy } = CUTOUT_CENTER;
   const { x: px, y: py } = CUTOUT_PIVOT;
-  const zoom = 1 + 24 * smoothstep(0.05, 0.4, progress);
+  const zoom = Math.pow(22, smoothstep(0.008, 0.207, progress));
   const tx = px + (x + cx - px) * zoom;
   const ty = py + (y + cy - py) * zoom;
   return `translate(${tx.toFixed(3)} ${ty.toFixed(3)}) scale(${(scale * zoom).toFixed(5)}) translate(${-cx} ${-cy.toFixed(3)})`;

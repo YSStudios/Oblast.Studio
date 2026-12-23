@@ -141,24 +141,22 @@ test("debug menu tunes actual route transitions and persists across pages", asyn
 test("handoff reveals the live DOM through transparent blocks before cleanup", async ({ page }) => {
   await prepare(page);
   await firstTile(page).click();
-  await expect(page.locator('html')).toHaveAttribute('data-datamosh-reveal', 'true');
-  await page.waitForTimeout(80);
-  const pixels = await page.evaluate(() => new Promise<{ alpha: boolean; clear: number; solid: number }>((resolve) => {
-    requestAnimationFrame(() => {
-      const canvas = document.querySelector<HTMLCanvasElement>('[data-active="true"] canvas')!;
-      const gl = canvas.getContext('webgl2')!;
-      const data = new Uint8Array(canvas.width * canvas.height * 4);
-      // A single test-only readback verifies the default framebuffer's actual
-      // transparency while the live destination is already underneath it.
-      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      let clear = 0, solid = 0;
-      for (let i = 3; i < data.length; i += 4) {
-        if (data[i] < 20) clear++;
-        if (data[i] > 235) solid++;
-      }
-      resolve({ alpha: gl.getContextAttributes()?.alpha === true, clear, solid });
-    });
-  }));
+  // The reveal flag precedes the first clear blocks. Sample on animation frames
+  // during the dissolve so a fully opaque or already-cleared buffer cannot pass.
+  const mixed = await page.waitForFunction(() => {
+    if (document.documentElement.dataset.datamoshReveal !== "true") return;
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-active="true"] canvas')!;
+    const gl = canvas.getContext('webgl2')!;
+    const data = new Uint8Array(canvas.width * canvas.height * 4);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    let clear = 0, solid = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 20) clear++;
+      if (data[i] > 235) solid++;
+    }
+    if (clear && solid) return { alpha: gl.getContextAttributes()?.alpha === true, clear, solid };
+  }, undefined, { polling: "raf", timeout: 5000 });
+  const pixels = (await mixed.jsonValue())!;
   expect(pixels.alpha).toBe(true);
   expect(pixels.clear).toBeGreaterThan(0);
   expect(pixels.solid).toBeGreaterThan(0);

@@ -65,13 +65,16 @@ export function LogoMask({ stageRef, progressRef }: {
 
       const last = previous;
       previous = event;
-      if (!last || event.timeStamp - last.timeStamp > 120) return;
+      if (!last) return;
+      // A dropped frame can coalesce several pointer samples. Keep the edge
+      // response, but damp the impulse instead of treating it as a fast swipe.
+      const strength = Math.min(1, 80 / Math.max(1, event.timeStamp - last.timeStamp));
       const matrix = path.getScreenCTM();
       if (!matrix) return;
       const inverse = matrix.inverse();
       const current = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
       const before = new DOMPoint(last.clientX, last.clientY).matrixTransform(inverse);
-      if (morph.push(current.x, current.y, current.x - before.x, current.y - before.y)) {
+      if (morph.push(current.x, current.y, (current.x - before.x) * strength, (current.y - before.y) * strength)) {
         heat.stamp(current.x, current.y, performance.now());
       }
     };
@@ -81,17 +84,19 @@ export function LogoMask({ stageRef, progressRef }: {
     stage.addEventListener("pointercancel", leave);
     const tick = (now: number) => {
       const progress = progressRef.current;
-      const dt = Math.max(0, Math.min((now - lastFrame) / 1000, 1 / 30));
+      const dt = Math.max(0, Math.min((now - lastFrame) / 1000, .25));
       lastFrame = now;
-      const amplitude = Math.min(1, Math.max(0, (.2 - progress) / .12));
+      const amplitude = Math.min(1, Math.max(0, (.085 - progress) / .07));
       heat.paint(now, amplitude);
-      const nextPath = morph.step(dt, amplitude);
+      const steps = Math.max(1, Math.ceil(dt * 60));
+      let nextPath: string | undefined;
+      for (let i = 0; i < steps; i++) nextPath = morph.step(dt / steps, amplitude) ?? nextPath;
       if (nextPath && renderedPath !== nextPath) {
         renderedPath = nextPath;
         path.setAttribute("d", nextPath);
       }
       syncBlur();
-      if (progress < 0.46) {
+      if (progress < 0.21) {
         const idle = cutoutIdle(introEffects.idleDrift ? performance.now() : 0, progress);
         const next = cutoutTransform(idle, progress);
         if (next !== transform) {
@@ -144,9 +149,9 @@ export function LogoMask({ stageRef, progressRef }: {
       <g ref={heatContourRef} transform={RESTING}>
         <g ref={heatRef} transform="translate(10 31.1) scale(0.153846)"
           visibility="hidden" mask={`url(#${id}-heat-mask)`} data-testid="intro-logo-heat">
-          <use href={`#${id}-path`} fill="none" stroke="#fff3ad" strokeWidth="8"
+          <use href={`#${id}-path`} fill="none" stroke="#faff80" strokeWidth="8"
             strokeOpacity=".55" />
-          <use href={`#${id}-path`} fill="none" stroke="#ffa0bc" strokeWidth="3"
+          <use href={`#${id}-path`} fill="none" stroke="#eaff00" strokeWidth="3"
             strokeOpacity=".95" />
         </g>
       </g>

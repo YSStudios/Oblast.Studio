@@ -13,6 +13,10 @@ async function seekTo(page: Page, progress: number) {
   }, progress);
 }
 
+async function forceVideoFallback(page: Page) {
+  await page.route("**/media/flight/fused.glb", (route) => route.abort());
+}
+
 async function sceneTime(scene: Locator) {
   return scene.evaluate((element: HTMLVideoElement) =>
     element.readyState >= 2 && !element.seeking ? element.currentTime : -1);
@@ -43,16 +47,17 @@ async function logoEdgeNear(page: Page, anchors: { x: number; y: number }[]) {
   }, anchors);
 }
 
-test("the resting cover uses its vector logo without a canvas overlay", async ({ page }) => {
+test("the resting cover masks a live flight with a sharp vector logo", async ({ page }) => {
   const sceneRequests: string[] = [];
   page.on("request", (request) => {
     if (/oblast-scene\.glb|sky\.hdr/.test(request.url())) sceneRequests.push(request.url());
   });
   await page.goto("/");
   const intro = introFor(page);
-  const scene = intro.getByTestId("intro-scene");
-  await expect.poll(() => sceneTime(scene)).toBe(0);
-  await expect(intro.locator("canvas")).toHaveCount(0);
+  const flight = intro.getByTestId("intro-flight");
+  await expect(flight).toHaveAttribute("data-ready", "true", { timeout: 12000 });
+  await expect(flight).toHaveCSS("opacity", "1");
+  await expect(intro.locator("video")).toHaveCount(0);
   expect(sceneRequests).toEqual([]);
 
   const mask = intro.getByTestId("intro-logo-mask");
@@ -63,8 +68,7 @@ test("the resting cover uses its vector logo without a canvas overlay", async ({
   await expect(page.locator("[data-page-grain]")).toHaveCount(0);
   await expect(contour.locator("path")).toHaveAttribute("fill-rule", "evenodd");
   await expect(intro.getByRole("link", { name: "OBLAST home" })).toHaveCSS("cursor", "auto");
-  await expect(mask).toBeVisible();
-  expect(await sceneTime(scene)).toBe(0);
+  await expect(intro.getByRole("button", { name: "Skip intro" })).toBeInViewport();
 });
 
 test("heat follows the bending SVG edge and fades without affecting the white cover", async ({ page }) => {
@@ -88,16 +92,13 @@ test("heat follows the bending SVG edge and fades without affecting the white co
   await expect(heat).toHaveAttribute("visibility", "visible");
   const stroke = await page.screenshot({ clip: { x: 320, y: 245, width: 250, height: 120 } });
   const pixels: Buffer = await sharp(stroke).removeAlpha().raw().toBuffer();
-  let pinkPixels = 0;
   let yellowPixels = 0;
   for (let i = 0; i < pixels.length; i += 3) {
     const red = pixels[i], green = pixels[i + 1], blue = pixels[i + 2];
-    if (red > 198 && red > green + 18 && blue > green + 7) pinkPixels++;
     if (red >= 235 && green >= 225 && blue + 12 < green && red - green < 20) yellowPixels++;
   }
-  expect(pinkPixels).toBeGreaterThan(35);
+  await expect(heat.locator("use").last()).toHaveAttribute("stroke", "#eaff00");
   expect(yellowPixels).toBeGreaterThan(35);
-  await expect(intro.locator("canvas")).toHaveCount(0);
   expect(await page.screenshot({ clip: outside })).toEqual(whiteBefore);
   await expect(path).toHaveAttribute("d", original!);
   await expect(heat).toHaveAttribute("visibility", "hidden");
@@ -125,7 +126,95 @@ test("the center logo keeps its proportions as the viewport changes", async ({ p
   expect(mobileX).toBeLessThan(desktopX);
 });
 
-test("scroll reveals the scene and scrubs the camera in both directions", async ({ page }) => {
+test("the flight shows the ribbon, holograms and molten wordmark before the hero and rewinds", async ({ page }) => {
+  test.setTimeout(60000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto("/");
+  const intro = introFor(page);
+  const flight = intro.getByTestId("intro-flight");
+  const root = page.locator("html");
+  await expect(flight).toHaveAttribute("data-ready", "true", { timeout: 12000 });
+
+  for (const [width, height] of [[1200, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => flight.evaluate((el: HTMLCanvasElement) => el.width / el.height))
+      .toBeCloseTo(width / height, 2);
+    // Sample the composite, excluding the top and bottom UI. WebGL clears its
+    // drawing buffer after presentation.
+    // Revisit the forming edge after both full frames to verify reverse scroll.
+    for (const progress of [.21, .37, .635, .78, .89, .91, .78]) {
+      await seekTo(page, progress);
+      await expect(root).toHaveAttribute("data-intro", "scene");
+      await expect(intro.getByTestId("intro-logo-mask").locator("..")).toHaveCSS("opacity", "0");
+      await expect.poll(async () => {
+        const clip = { x: 0, y: height * .1, width, height: height * .8 };
+        // Keep thin specular bands in the narrow phone wordmark.
+        const scale = progress >= .78 ? 2 : 1;
+        const row = 240 * scale * 3;
+        const pixels: Buffer = await sharp(await page.screenshot({ clip }))
+          .resize(240 * scale, 160 * scale, { fit: "fill" }).removeAlpha().raw().toBuffer();
+        const forming = progress === .78;
+        const finish = progress >= .89;
+        const bands = new Uint32Array(12);
+        const accents = new Uint32Array(12);
+        let yellow = 0, dark = 0, chrome = 0;
+        let leftChrome = 0, leftYellow = 0, rightYellow = 0;
+        for (let i = 0; i < pixels.length; i += 3) {
+          const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+          const isYellow = r > 155 && g > 160 && b + 45 < g;
+          if (isYellow) yellow++;
+          if (r < 95 && g < 105 && b < 125) dark++;
+          // Check a band across the middle of the image. Require distributed
+          // chrome reflections and yellow through the same parts of the mark.
+          if ((!forming && !finish) || Math.abs(i / pixels.length - .5) > .12) continue;
+          const x = (i % row) / row;
+          const isChrome = r < 125 && g < 136 && b < 155 &&
+            (pixels[i - 2 * row] > 190 || pixels[i + 2 * row] > 190);
+          if (forming) {
+            if (x < .5 && isChrome) leftChrome++;
+            if (x < .5 && isYellow) leftYellow++;
+            if (x >= .7 && isYellow) rightYellow++;
+            continue;
+          }
+          const bin = Math.floor(x * bands.length);
+          if (bin < 2 || bin >= 10) continue;
+          if (isYellow) accents[bin]++;
+          if (isChrome) {
+            bands[bin]++;
+            chrome++;
+          }
+        }
+        const project = progress === .37 || progress === .635;
+        return {
+          yellow: yellow > 15,
+          body: !project || dark > 300,
+          formingFromLeft: !forming || (leftChrome > 8 && leftYellow > 8 &&
+            rightYellow < Math.max(12, leftYellow * .08)),
+          chrome: !finish || (chrome > 20 && bands.filter((count) => count >= 3).length >= 5),
+          intertwined: !finish || bands.filter((count, bin) => count >= 3 && accents[bin] >= 3).length >= 2,
+        };
+      }, { timeout: 8000, message: `Flight at ${progress} in ${width}×${height}` })
+        .toEqual({ yellow: true, body: true, formingFromLeft: true, chrome: true, intertwined: true });
+    }
+  }
+
+  await seekTo(page, 1);
+  await expect(root).toHaveAttribute("data-intro", "done");
+  await expect(page.locator("#hero-title")).toBeInViewport({ ratio: .9 });
+  await expect(page.getByRole("link", { name: "Selected work" })).toBeInViewport();
+  await seekTo(page, 0);
+  await expect(root).toHaveAttribute("data-intro", "cover");
+  await expect(flight.locator("..")).toHaveCSS("opacity", "1");
+  await expect(intro.getByTestId("intro-logo-mask").locator("..")).toHaveCSS("opacity", "1");
+  expect(errors).toEqual([]);
+});
+
+test("a failed flight falls back to a video that scrubs in both directions", async ({ page }) => {
+  await forceVideoFallback(page);
   await page.goto("/");
   const intro = introFor(page);
   const scene = intro.getByTestId("intro-scene");
@@ -172,7 +261,8 @@ test("the intro can be skipped with the keyboard and stays skipped", async ({ pa
   await expect(introFor(page)).toHaveCount(0);
 });
 
-test("an orientation change swaps the video and restores its scroll position", async ({ page }) => {
+test("an orientation change swaps the fallback video and restores its scroll position", async ({ page }) => {
+  await forceVideoFallback(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const intro = introFor(page);
@@ -186,10 +276,11 @@ test("an orientation change swaps the video and restores its scroll position", a
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(scene).toHaveAttribute("src", /cover-landscape\.mp4$/);
   await expect.poll(() => sceneTime(scene)).toBeGreaterThan(.2);
-  await expect(intro.getByRole("link", { name: "OBLAST home" })).toBeVisible();
+  await expect(intro.getByRole("button", { name: "Skip intro" })).toBeInViewport();
 });
 
 test("a failed video uses the poster and keeps the intro skippable", async ({ page }) => {
+  await forceVideoFallback(page);
   await page.route("**/media/intro/cover-*.mp4", (route) => route.abort());
   await page.goto("/");
   const intro = introFor(page);
@@ -211,18 +302,21 @@ test("reduced motion bypasses the intro", async ({ page }) => {
 test.describe("mobile transition prewarm", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("defers shader compilation until the cover is gone", async ({ page }) => {
+  test("defers transition shaders until the flight is over", async ({ page }) => {
     await page.addInitScript(() => {
       const createShader = WebGL2RenderingContext.prototype.createShader;
       WebGL2RenderingContext.prototype.createShader = function (type) {
-        const root = document.documentElement;
-        root.dataset.testShaderPhase ??= root.dataset.intro ?? "none";
+        if (this.canvas instanceof HTMLCanvasElement && this.canvas.matches("[data-active] > canvas")) {
+          const root = document.documentElement;
+          root.dataset.testShaderPhase ??= root.dataset.intro ?? "none";
+        }
         return createShader.call(this, type);
       };
     });
     await page.goto("/");
     const root = page.locator("html");
     await expect(root).toHaveAttribute("data-intro", "cover");
+    await expect(introFor(page).getByTestId("intro-flight")).toHaveAttribute("data-ready", "true", { timeout: 12000 });
     // Wait through the mobile warm-up window with the cover still pinned.
     await page.waitForTimeout(2400);
     expect(await root.getAttribute("data-test-shader-phase")).toBeNull();
